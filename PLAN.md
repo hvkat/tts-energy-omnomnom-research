@@ -1,7 +1,7 @@
 # Research Plan: Energy Consumption of Local Open TTS Models
 
-> Status: **draft v0.2** (2026-12-07).
-> This week's goal (by Fri 2026-12-11): a working **measurement tool** + **preliminary results summarized in Markdown in this repo**. Minimum: **1 model × 1 language**, measured properly. Everything else is incremental.
+> Status: **draft v0.3** (2026-12-07).
+> This week's goal (by Fri 2026-12-11): a working **measurement tool** + **preliminary results summarized in Markdown in this repo**. Minimum: **1 model × English**, measured properly. Everything else is incremental.
 
 ## 1. Goal
 
@@ -11,7 +11,8 @@ Measure and compare the **energy, power, time and thermal cost of running open-s
 - hardware (GPU vs CPU; later NPU, rented GPUs, HPC),
 - numeric precision (fp32, fp16/bf16, int8, int4),
 - prompt length and structure (one long text vs. many short ones),
-- languages (EN, PL, JA, ZH, more later).
+- languages: **English first**; then multilingual (JA, ZH, PL, …).
+- voice: preset voices vs. voice cloning.
 
 Long-term, the measurement part should become a **standalone, reusable Python energy profiler** (see §8), with TTS as the first workload.
 
@@ -22,7 +23,7 @@ Long-term, the measurement part should become a **standalone, reusable Python en
 | RQ1 | How much energy does a model use per second of generated audio (J/s_audio)? | MVP |
 | RQ2 | How do energy and latency scale with input length? Is there a fixed per-call overhead? | MVP |
 | RQ3 | GPU vs CPU: which is more energy-efficient, and is there a break-even point? | MVP (if time) |
-| RQ4 | Does language affect energy and quality? | MVP: 1–2 langs; later all |
+| RQ4 | Does language affect energy and quality? | phase 2 (MVP is EN only) |
 | RQ5 | Many short prompts vs. one concatenated prompt: how big is the overhead? | MVP (if time) |
 | RQ6 | Energy vs. quality trade-off (intelligibility via ASR, naturalness) | WER/CER in MVP |
 | RQ7 | Precision (fp32 → int4): energy saved vs. quality lost | phase 2 |
@@ -30,6 +31,7 @@ Long-term, the measurement part should become a **standalone, reusable Python en
 | RQ9 | Thermal behaviour: does sustained generation on a laptop throttle and change J/s_audio over time? | phase 2 |
 | RQ10 | Cost of keeping a model loaded ("warm") vs. load-on-demand | phase 2 |
 | RQ11 | Streaming: time-to-first-audio and its energy | phase 3 |
+| RQ13 | Voice cloning: cost of a cloned voice vs. a preset voice, and of reference length | phase 2 |
 | RQ12 | Same workload on other hardware (rented GPUs, NPU, HPC) | phase 3 |
 
 ## 2. Hardware and OS
@@ -131,35 +133,56 @@ Known pitfalls: RAPL measures the whole package (so keep the system quiet and su
 
 ## 5. Models
 
-### 5.1 Candidates (licenses checked 2026-12-07)
+### 5.1 What is popular right now (survey 2026-12-07)
 
-All licenses below allow **non-commercial research**. This is a summary, not legal advice, so re-check before publishing.
+Sources are mostly blog roundups and leaderboards (see appendix), so treat rankings as opinion. Recurring names:
 
-| Model | Family | Size | Languages | License | Research OK? | Phase |
-|-------|--------|------|-----------|---------|--------------|-------|
-| **Piper** (OHF-Voice/piper1-gpl) | VITS, ONNX | ~15–60 M | many incl. **PL**, EN, ZH | code **GPL-3.0** (moved from MIT when rhasspy/piper was archived in Oct 2025); **each voice has its own license**, depending on its dataset | ✅ (check each voice) | **MVP** |
-| **Chatterbox Multilingual** (Resemble AI) | LLM-based (AR), cloning | ~0.5 B | 23 incl. **PL**, EN, JA, ZH | **MIT**; outputs carry a PerTh watermark | ✅ | MVP stretch |
-| **Kokoro-82M** | StyleTTS2-like | 82 M | EN (US/UK), FR, HI, ES, IT, PT-BR; JA, ZH listed in v1.0 (re-check); **no PL** | **Apache-2.0** (espeak-ng phonemizer is GPL) | ✅ | MVP stretch |
-| **XTTS-v2** (Coqui; maintained fork idiap/coqui-ai-TTS) | AR (GPT) + vocoder, cloning | ~0.5 B | 17 incl. PL, EN, JA, ZH | **Coqui Public Model License 1.0** (non-commercial). Explicitly allows "personal research, experiment, and testing for the benefit of public knowledge". ⚠️ Excludes revenue-generating use, **including projects directly funded by government grants**. Coqui (the company) is shut down, so the license is in limbo but unchanged. | ✅ (⚠️ if grant-funded later) | phase 2 |
-| **Grad-TTS** (huawei-noah/Speech-Backbones) | **diffusion** | ~15 M | **EN only** (checkpoints: LJSpeech, LibriTTS) | **MIT** (verified LICENSE file) | ✅ | phase 2 (diffusion steps) |
-| **Matcha-TTS** | **flow matching** (OT-CFM), successor-style to Grad-TTS | ~18 M | EN (LJSpeech, VCTK checkpoints) | MIT (per mirrors; re-check official LICENSE) | ✅ | phase 2 (diffusion steps) |
-| **F5-TTS** | **flow matching** (DiT), cloning | ~0.3 B | EN, ZH (+ community fine-tunes incl. PL) | code MIT, **weights CC-BY-NC-4.0** (Emilia dataset) | ✅ | phase 2 |
-| MMS-TTS (Meta) | VITS, 1 model/language | small | 1000+ incl. PL | **CC-BY-NC-4.0** | ✅ | phase 2 (long-tail languages) |
-| MeloTTS | VITS-based | small | EN, ES, FR, ZH, JA, KO | MIT (re-check) | ✅ | candidate |
-| CosyVoice 2, Fish Speech/OpenAudio, Parler-TTS, Bark, Orpheus, Sesame CSM, Dia, Spark-TTS, Zonos, Higgs Audio, IndexTTS, VibeVoice, Qwen-TTS… | mostly LLM-based | 0.5–3 B+ | various | various (several NC) | check individually | phase 3: pick 1–2 big ones; mind 6 GB VRAM |
+- **Small / CPU-friendly:** Kokoro-82M (the most common recommendation; repo quiet since Aug 2025), Piper, **Pocket TTS** (Kyutai, ~100 M, designed for CPU; GPU gave no speedup in Kyutai's tests), Kitten TTS (15–80 M), Supertonic (~99 M), NeuTTS Air.
+- **LLM-based, voice cloning:** **Qwen3-TTS** (0.6 B / 1.7 B, Apache-2.0, 10 languages, 3-second cloning, streaming; currently the main cloning pick), **VoxCPM2** (OpenBMB, 2 B, Apache-2.0, 30 languages, 48 kHz, cloning and "voice design"; older VoxCPM 0.5 B is ZH/EN only), **Chatterbox Turbo** (Resemble, 350 M, EN, MIT, low latency), Chatterbox Multilingual, CosyVoice, Orpheus, Fish Audio S2 (research license), Higgs TTS.
+- **Omni models with speech output:** **MiniCPM-o 4.5** (OpenBMB, 9 B, Apache-2.0; LLM + CosyVoice2-based speech decoder; EN/ZH voice + cloning). This is a full multimodal LLM, not a dedicated TTS. **Out of scope for now** (does not fit 6 GB VRAM except as a heavily quantized GGUF); a possible phase-3 "omni model vs. dedicated TTS" comparison.
 
-Note on VRAM: the laptop GPU has **6 GB**, so larger LLM-based TTS models may only fit with fp16/int8, which ties in naturally with RQ7.
+### 5.2 Candidate list
 
-### 5.2 MVP selection
+Licenses checked 2026-12-07. All allow **non-commercial research**. This is a summary, not legal advice, so re-check before publishing. "EN" means usable for the English-first MVP.
 
-- **MVP minimum: Piper, Polish voice**, on **CPU and GPU** (onnxruntime / onnxruntime-gpu). Tiny, easy to install on Windows and Linux, supports PL. Add an EN voice as a second language almost for free.
-- **Stretch 1: Chatterbox Multilingual** (PL + EN, GPU). A big LLM-based model, giving the "small vs. big" contrast.
-- **Stretch 2: Kokoro-82M** (EN + JA/ZH).
+| Model | Family | Size | EN | Other langs | Cloning | License | Phase |
+|-------|--------|------|----|-------------|---------|---------|-------|
+| **Kokoro-82M** | StyleTTS2-like, non-AR | 82 M | ✅ | FR, HI, ES, IT, PT-BR, JA, ZH (re-check) | ❌ (preset voices) | Apache-2.0 (espeak-ng phonemizer is GPL) | **MVP** |
+| **Piper** (OHF-Voice/piper1-gpl) | VITS, ONNX | ~15–60 M | ✅ | many incl. PL, ZH | ❌ | code GPL-3.0; **each voice has its own license** | MVP (tiny CPU baseline) |
+| **Qwen3-TTS 0.6B** | LLM-based (AR) | 0.6 B | ✅ | ZH, JA, KO, DE, FR, … (10) | ✅ | Apache-2.0 | **MVP stretch** |
+| **Chatterbox Turbo** | LLM-based (AR) | 350 M | ✅ | – | ✅ | MIT (PerTh watermark on outputs) | MVP stretch |
+| **Pocket TTS** (Kyutai) | small AR, CPU-first | ~100 M | ✅ | – | ✅ | code MIT, weights reported CC-BY-4.0 (re-check) | phase 2 (CPU story) |
+| **VoxCPM2** (OpenBMB) | tokenizer-free LLM-based | 2 B | ✅ | 30 | ✅ | Apache-2.0 | phase 2 (fp16/int8 to fit 6 GB) |
+| Qwen3-TTS 1.7B | LLM-based (AR) | 1.7 B | ✅ | 10 | ✅ | Apache-2.0 | phase 2 (size scaling vs 0.6B) |
+| Chatterbox Multilingual | LLM-based (AR) | ~0.5 B | ✅ | 23 incl. PL, JA, ZH | ✅ | MIT | phase 2 (languages) |
+| XTTS-v2 (Coqui; fork idiap/coqui-ai-TTS) | AR (GPT) + vocoder | ~0.5 B | ✅ | 17 incl. PL, JA, ZH | ✅ | **Coqui Public Model License 1.0**: non-commercial; explicitly allows "personal research, experiment, and testing for the benefit of public knowledge". ⚠️ Excludes **projects directly funded by government grants**. Coqui is shut down, license unchanged. | phase 2 (older reference) |
+| **Grad-TTS** (huawei-noah) | **diffusion** | ~15 M | ✅ only | – | ❌ | MIT (LICENSE file verified) | phase 2 (diffusion steps) |
+| **Matcha-TTS** | **flow matching** | ~18 M | ✅ only | – | ❌ | MIT (per mirrors; re-check) | phase 2 (diffusion steps) |
+| **F5-TTS** | **flow matching** (DiT) | ~0.3 B | ✅ | ZH (+ community) | ✅ | code MIT, **weights CC-BY-NC-4.0** | phase 2 |
+| MMS-TTS (Meta) | VITS, 1 model/language | small | ✅ | 1000+ | ❌ | CC-BY-NC-4.0 | phase 3 (long-tail languages) |
+| Kitten TTS, Supertonic (OpenRAIL-M), NeuTTS Air, MeloTTS, CosyVoice 2/3, Orpheus, Fish Audio S2, Higgs, Dia, Sesame CSM… | various | | | | | various (several NC / research-only / custom) | pick as needed |
 
-### 5.3 Diffusion / flow-matching models: worth adding (phase 2)
+VRAM note: the laptop GPU has **6 GB**. Models ≥ 1.5 B likely need fp16/int8 to fit, which ties in naturally with RQ7.
+
+### 5.3 MVP selection (English first)
+
+- **MVP minimum: Kokoro-82M, English**, on **GPU and CPU**. It is the most popular small model, permissively licensed, simple to install, and available both as PyTorch and ONNX (so the precision experiments are easy later).
+- **Cheap add-on: Piper EN**, the tiny CPU baseline (same adapter pattern, ONNX).
+- **Stretch: Qwen3-TTS 0.6B** (or Chatterbox Turbo). A big LLM-based cloning model, giving the "82 M non-AR vs. 0.6 B autoregressive" contrast, probably the most interesting headline number.
+
+### 5.4 Voice cloning as a scenario (phase 2)
+
+Cloning models (Qwen3-TTS, VoxCPM2, Chatterbox, F5, XTTS, Pocket TTS) can run with a **preset voice** or with a **reference clip**. Measure separately:
+- the one-off cost of encoding the reference voice (if the model caches a speaker embedding),
+- per-utterance cost with a cloned voice vs. a preset voice,
+- the effect of reference-clip length (e.g. 3 s, 10 s, 30 s) on energy and speaker similarity.
+
+Reference clips must come from consenting speakers or permissively licensed datasets (e.g. LibriTTS, which is CC-BY).
+
+### 5.5 Diffusion / flow-matching models: worth adding (phase 2)
 
 Diffusion models have an explicit **knob: number of sampling steps (NFE)**. Energy should scale roughly linearly with steps while quality saturates, which makes it a clean, publishable **energy–quality curve** (RQ8).
-- **Grad-TTS:** the classic diffusion TTS, MIT-licensed, tiny, but EN only and from 2021. Good as a historical reference.
+- **Grad-TTS:** the classic diffusion TTS, MIT-licensed, tiny, EN only, from 2021. A historical reference.
 - **Matcha-TTS:** the same idea with flow matching, fewer steps needed. Grad-TTS vs. Matcha at equal quality is a nice comparison.
 - **F5-TTS:** a modern, larger flow-matching model with an NFE parameter.
 - Sweep e.g. steps ∈ {2, 4, 8, 16, 32, 64(, 100)}, then plot J/s_audio and WER/MOS against steps.
@@ -172,12 +195,12 @@ Precision is a **first-class experiment dimension** in the config.
 |-----------|--------------|-------------------------------|-----------------|
 | fp32 | ✅ baseline | ✅ baseline | – |
 | fp16 / bf16 | ✅ tensor cores (both) | ❌ no native bf16 → not meaningful | `model.half()`, `torch.autocast` |
-| int8 | ✅ | ✅ VNNI accelerates int8 | ONNX Runtime dynamic quantization (Piper, Kokoro ONNX), bitsandbytes / torchao (PyTorch) |
+| int8 | ✅ | ✅ VNNI accelerates int8 | ONNX Runtime dynamic quantization (Kokoro ONNX, Piper), bitsandbytes / torchao (PyTorch) |
 | int4 | ✅ weight-only | limited | bitsandbytes NF4, torchao, GGUF-style runtimes for LLM-based TTS |
 
 Expectations to test:
-- For **tiny models** (Piper, Kokoro) quantization may save little, because overhead dominates.
-- For **LLM-based TTS** (Chatterbox, XTTS, Orpheus…) int8/int4 should reduce memory and possibly energy.
+- For **tiny models** (Kokoro, Piper) quantization may save little, because overhead dominates.
+- For **LLM-based TTS** (Qwen3-TTS, VoxCPM2, Chatterbox…) int8/int4 should reduce memory and possibly energy.
 - **Weight-only int4 can cost *more* energy per output** due to dequantization overhead, which would be an interesting finding if it happens.
 - Quality is always checked via WER (and MOS in phase 2). Precision that breaks intelligibility is not a saving.
 
@@ -195,8 +218,8 @@ Not every model supports every precision. The adapter declares what it supports,
 
 **Structure scenarios:** `single` (one prompt), `sequence` (N short prompts with the same total text as a long one), `burst` (many XS, e.g. 50 notifications).
 
-**Languages:** MVP: PL (+ EN). Then JA, ZH, then e.g. DE/ES/FR and a lower-resource language (UK, CS).
-**Source:** parallel text (FLORES-200, CC-BY-SA) for equivalent content across languages; public-domain books (Wolne Lektury for PL, Project Gutenberg) for L/XL.
+**Languages:** MVP: **EN only**. Phase 2: JA, ZH, PL, then e.g. DE/ES/FR and a lower-resource language.
+**Source:** parallel text (FLORES-200, CC-BY-SA) for equivalent content across languages; public-domain books (Project Gutenberg; Wolne Lektury for PL later) for L/XL.
 **Format:** `prompts/*.jsonl` with `id, lang, bucket, text, chars, words, source`, versioned in git.
 
 ## 8. Tool architecture (designed to grow into a profiler)
@@ -229,7 +252,7 @@ omnomnom (python package)
 
 ### 8.3 Process isolation
 
-TTS models often have **conflicting dependencies**, so each model gets its own virtual environment. The runner starts a **worker process** in that venv (`python -m omnomnom.worker --adapter piper`) and talks to it over JSON lines on stdin/stdout. The worker wraps each `synthesize` call with the profiler. The core package stays lightweight, so it can be installed in every venv. The same mechanism later maps onto containers (Docker / Apptainer for HPC).
+TTS models often have **conflicting dependencies**, so each model gets its own virtual environment. The runner starts a **worker process** in that venv (`python -m omnomnom.worker --adapter kokoro`) and talks to it over JSON lines on stdin/stdout. The worker wraps each `synthesize` call with the profiler. The core package stays lightweight, so it can be installed in every venv. The same mechanism later maps onto containers (Docker / Apptainer for HPC).
 
 ### 8.4 Output data (built for aggregation across machines)
 
@@ -243,7 +266,7 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
 ```json
 {
   "schema_version": "0.1",
-  "experiment": { "name": "mvp-piper-pl", "output_dir": "results/mvp-piper-pl", "seed": 1234 },
+  "experiment": { "name": "mvp-kokoro-en", "output_dir": "results/mvp-kokoro-en", "seed": 1234 },
   "protocol": {
     "repetitions": 5, "warmup_runs": 3, "idle_baseline_s": 60,
     "cooldown": { "mode": "time", "seconds": 3, "max_gpu_temp_c": null },
@@ -252,16 +275,16 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
   "meters": ["nvml", "rapl", "psutil"],
   "models": [
     {
-      "id": "piper-pl-gosia",
-      "adapter": "piper",
-      "venv": ".venvs/piper",
-      "params": { "voice": "pl_PL-gosia-medium" },
+      "id": "kokoro-82m-af_heart",
+      "adapter": "kokoro",
+      "venv": ".venvs/kokoro",
+      "params": { "voice": "af_heart" },
       "devices": ["cpu", "cuda"],
       "precisions": ["fp32"],
-      "languages": ["pl"]
+      "languages": ["en"]
     }
   ],
-  "prompts": { "corpus": "prompts/v0.jsonl", "languages": ["pl"], "buckets": ["xs", "s", "m", "l"] },
+  "prompts": { "corpus": "prompts/v0.jsonl", "languages": ["en"], "buckets": ["xs", "s", "m", "l"] },
   "scenarios": [
     { "type": "single" },
     { "type": "sequence", "bucket": "s", "n": 10 }
@@ -271,7 +294,7 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
 }
 ```
 
-(Voice name is an example; pick an actual Piper PL voice and check its license.)
+(Voice name is an example; pick one from the Kokoro voice list.)
 
 ## 9. Schedule this week
 
@@ -279,11 +302,11 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
 |-----|-------------|
 | **Mon 12-07** | Plan (this doc); decisions on scope |
 | **Tue 12-08** | Repo skeleton, config schema, `meters` (NVML + psutil first; RAPL + battery next) + `profiler`, **validated with a synthetic GPU/CPU load**. Works on Windows. |
-| **Wed 12-09** | Piper adapter + worker + runner; prompt corpus v0 (PL, EN); first `runs.jsonl` |
-| **Thu 12-10** | MVP run on the laptop; Whisper WER/CER; (stretch: Chatterbox) |
+| **Wed 12-09** | Kokoro adapter + worker + runner; prompt corpus v0 (EN); first `runs.jsonl` |
+| **Thu 12-10** | MVP run on the laptop; Whisper WER; (stretch: Piper EN, Qwen3-TTS 0.6B) |
 | **Fri 12-11** | Aggregation + plots + **`reports/mvp-results.md`** with preliminary findings and caveats |
 
-**MVP done =** one command (`omnomnom run configs/mvp.json`) produces raw results + a Markdown summary for ≥ 1 model × ≥ 1 language × 4 length buckets, with idle-corrected energy, RTF, thermal log and WER/CER.
+**MVP done =** one command (`omnomnom run configs/mvp.json`) produces raw results + a Markdown summary for ≥ 1 model × English × 4 length buckets, with idle-corrected energy, RTF, thermal log and WER/CER.
 
 ## 10. Practical use cases (framing for conclusions)
 
@@ -303,7 +326,8 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
 - [ ] Exact i5 model (likely an H-series in an RTX 3060 laptop, but check).
 - [ ] Does the laptop GPU expose the NVML total-energy counter? (Check on day 1; fallback = integrate power samples.)
 - [ ] Linux dual boot: when? (Windows is fine for first development and GPU-only measurements.)
-- [ ] Pick concrete Piper PL voice(s) and check their dataset licenses.
+- [ ] Pick Kokoro voice(s) for EN (and Piper EN voice + its dataset license, if added).
+- [ ] Does Qwen3-TTS 0.6B fit and run in 6 GB VRAM on Windows? (community reports: 4–6 GB)
 - [ ] Electricity price and grid CO₂ factor sources for the derived metrics.
 
 ## Appendix: license sources (checked 2026-12-07)
@@ -316,3 +340,10 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
 - F5-TTS: [GitHub](https://github.com/SWivid/F5-TTS), [HF model card](https://huggingface.co/SWivid/F5-TTS/blob/d0ac03c2b5ded76f302ada887ae0da5675e88a5d/README.md)
 - Kokoro-82M: [HF model card](https://huggingface.co/hexgrad/Kokoro-82M)
 - MMS-TTS: [facebook/mms-tts](https://huggingface.co/facebook/mms-tts/tree/main), [mms-tts-pol](https://huggingface.co/facebook/mms-tts-pol/tree/da65875aa1a28503bc190f0ec9f2c3c08f1b4fa1)
+- Qwen3-TTS: [GitHub README](https://raw.githubusercontent.com/QwenLM/Qwen3-TTS/HEAD/README.md), [HF 1.7B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base), [paper](https://arxiv.org/html/2601.15621)
+- VoxCPM2: [HF](https://huggingface.co/openbmb/VoxCPM2), [PyPI](https://pypi.org/project/voxcpm), [docs](https://voxcpm.readthedocs.io/)
+- MiniCPM-o 4.5: [HF](https://huggingface.co/openbmb/MiniCPM-o-4_5), [report](https://arxiv.org/html/2604.27393)
+- Pocket TTS: [GitHub](https://github.com/kyutai-labs/pocket-tts), [HF](https://huggingface.co/kyutai/pocket-tts)
+- Chatterbox Turbo: [HF](https://huggingface.co/ResembleAI/chatterbox-turbo), [Resemble](https://www.resemble.ai/learn/models/chatterbox-turbo)
+- Supertonic: [project page](https://supertonic3.github.io/)
+- Popularity surveys: [Cekura](https://www.cekura.ai/blogs/open-source-tts), [AssemblyAI](https://www.assemblyai.com/blog/free-open-source-text-to-speech), [vdf.ai](https://vdf.ai/blog/best-local-tts-models/), [micdrop](https://micdrop.dev/blog/top-open-source-text-to-speech-models)
