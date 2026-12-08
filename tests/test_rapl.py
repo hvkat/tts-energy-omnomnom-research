@@ -1,8 +1,13 @@
+import sys
 from pathlib import Path
 
 import pytest
 
 from omnomnom.meters.rapl import RaplMeter
+
+# The fake sysfs tree uses names like 'intel-rapl:0'; ':' is not allowed in Windows paths.
+# RAPL is Linux-only anyway.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="RAPL sysfs layout needs ':' in paths (Linux only)")
 
 
 def _zone(root: Path, name: str, dirname: str, energy: int, max_range: int = 1_000_000):

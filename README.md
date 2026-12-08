@@ -11,7 +11,7 @@ See [PLAN.md](PLAN.md) for the research plan, metrics and MVP scope.
 
 ## Install
 
-Python 3.10–3.12 recommended (PyTorch wheels lag behind the newest Python).
+Python 3.10–3.12 required; 3.12 recommended. Kokoro (Day 3) does not support Python 3.13+: kokoro ≥ 0.8.1 declares `Requires-Python <3.13`, and on 3.13 pip falls back to an old kokoro or fails building spaCy.
 
 **Windows (PowerShell):**
 
