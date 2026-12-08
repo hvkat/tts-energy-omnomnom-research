@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.venvs/
+.pytest_cache/
+
+# Measurement output. Raw results stay local; summaries go to reports/.
+results/
+*.wav

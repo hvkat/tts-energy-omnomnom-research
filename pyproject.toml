@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omnomnom"
+version = "0.1.0"
+description = "Energy profiler for local ML workloads (first workload: open TTS models)"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"  # kokoro >= 0.8.1 requires <3.13
+dependencies = [
+    "psutil>=5.9",
+    "jsonschema>=4.0",
+]
+
+[project.optional-dependencies]
+nvidia = ["nvidia-ml-py>=12.535"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+omnomnom = "omnomnom.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+omnomnom = ["schemas/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

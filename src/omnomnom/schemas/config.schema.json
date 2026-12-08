@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hvkat/tts-energy-omnomnom-research/schemas/config.schema.json",
+  "title": "omnomnom experiment config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "experiment", "meters", "models", "prompts"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": "0.1"},
+    "experiment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+        "description": {"type": "string"},
+        "output_dir": {"type": "string", "description": "Default: results/<name>"},
+        "seed": {"type": "integer", "default": 1234}
+      }
+    },
+    "protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repetitions": {"type": "integer", "minimum": 1, "default": 5},
+        "warmup_runs": {"type": "integer", "minimum": 0, "default": 3},
+        "idle_baseline_s": {"type": "number", "minimum": 0, "default": 60},
+        "idle_baseline_at_end": {"type": "boolean", "default": true},
+        "cooldown": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {"enum": ["none", "time", "temperature"], "default": "time"},
+            "seconds": {"type": "number", "minimum": 0, "default": 3},
+            "max_gpu_temp_c": {"type": ["number", "null"], "default": null},
+            "timeout_s": {"type": "number", "minimum": 0, "default": 300}
+          }
+        },
+        "randomize_order": {"type": "boolean", "default": true},
+        "sampling_hz": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000, "default": 20},
+        "min_measured_s": {
+          "type": "number", "minimum": 0, "default": 0,
+          "description": "Repeat very short calls K times within one measurement until this duration is reached; energy is divided by K."
+        },
+        "save_traces": {"type": "boolean", "default": true}
+      }
+    },
+    "meters": {
+      "type": "array",
+      "items": {"enum": ["nvml", "rapl", "battery", "psutil"]},
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "models": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "adapter", "devices", "languages"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+          "adapter": {"type": "string"},
+          "venv": {"type": ["string", "null"], "description": "Python environment for the worker process; null = current interpreter"},
+          "params": {"type": "object"},
+          "devices": {"type": "array", "items": {"enum": ["cpu", "cuda"]}, "minItems": 1, "uniqueItems": true},
+          "precisions": {
+            "type": "array",
+            "items": {"enum": ["fp32", "fp16", "bf16", "int8", "int4"]},
+            "minItems": 1, "uniqueItems": true, "default": ["fp32"]
+          },
+          "languages": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true}
+        }
+      }
+    },
+    "prompts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["corpus"],
+      "properties": {
+        "corpus": {"type": "string"},
+        "languages": {"type": "array", "items": {"type": "string"}},
+        "buckets": {"type": "array", "items": {"enum": ["xs", "s", "m", "l", "xl"]}, "uniqueItems": true},
+        "ids": {"type": "array", "items": {"type": "string"}, "description": "Optional explicit prompt ids"}
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "default": [{"type": "single"}],
+      "items": {
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false, "required": ["type"],
+            "properties": {"type": {"const": "single"}}
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["type", "bucket", "n"],
+            "properties": {
+              "type": {"enum": ["sequence", "burst"]},
+              "bucket": {"enum": ["xs", "s", "m", "l", "xl"]},
+              "n": {"type": "integer", "minimum": 1}
+            }
+          }
+        ]
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "asr": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean", "default": true},
+            "model": {"type": "string", "default": "large-v3-turbo"},
+            "device": {"enum": ["cpu", "cuda"], "default": "cuda"}
+          }
+        }
+      }
+    },
+    "derived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "electricity_price_pln_per_kwh": {"type": ["number", "null"]},
+        "grid_kgco2e_per_kwh": {"type": ["number", "null"]}
+      }
+    }
+  }
+}
