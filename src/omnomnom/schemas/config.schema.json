@@ -27,6 +27,10 @@
         "warmup_runs": {"type": "integer", "minimum": 0, "default": 3},
         "idle_baseline_s": {"type": "number", "minimum": 0, "default": 60},
         "idle_baseline_at_end": {"type": "boolean", "default": true},
+        "group_idle_s": {
+          "type": "number", "minimum": 0, "default": 30,
+          "description": "Idle baseline inside each worker after model load and warm-up (model resident). Net energy is relative to this; 0 = use the session idle baseline."
+        },
         "cooldown": {
           "type": "object",
           "additionalProperties": false,
@@ -43,7 +47,8 @@
           "type": "number", "minimum": 0, "default": 0,
           "description": "Repeat very short calls K times within one measurement until this duration is reached; energy is divided by K."
         },
-        "save_traces": {"type": "boolean", "default": true}
+        "save_traces": {"type": "boolean", "default": true},
+        "save_audio": {"enum": ["all", "first", "none"], "default": "all", "description": "first = repetition 0 only"}
       }
     },
     "meters": {
@@ -63,7 +68,7 @@
           "id": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
           "adapter": {"type": "string"},
           "venv": {"type": ["string", "null"], "description": "Python environment for the worker process; null = current interpreter"},
-          "params": {"type": "object"},
+          "params": {"type": "object", "description": "Adapter settings, e.g. Kokoro: voice, speed, lang_code, cpu_threads"},
           "devices": {"type": "array", "items": {"enum": ["cpu", "cuda"]}, "minItems": 1, "uniqueItems": true},
           "precisions": {
             "type": "array",
@@ -82,7 +87,8 @@
         "corpus": {"type": "string"},
         "languages": {"type": "array", "items": {"type": "string"}},
         "buckets": {"type": "array", "items": {"enum": ["xs", "s", "m", "l", "xl"]}, "uniqueItems": true},
-        "ids": {"type": "array", "items": {"type": "string"}, "description": "Optional explicit prompt ids"}
+        "ids": {"type": "array", "items": {"type": "string"}, "description": "Optional explicit prompt ids"},
+        "per_bucket": {"type": "integer", "minimum": 1, "description": "Use only the first N prompts of each (language, bucket) for 'single' runs"}
       }
     },
     "scenarios": {
