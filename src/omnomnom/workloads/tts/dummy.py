@@ -17,6 +17,21 @@ class DummyAdapter(TTSAdapter):
     supported_precisions = ("fp32",)
     sample_rate = 8000
 
+    def cache_status(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        # Optional fake "weights" file, to test the cache / download flow without a real model.
+        f = params.get("cache_file")
+        if not f:
+            return []
+        return [{"name": "dummy weights", "cached": os.path.exists(f), "size_mb": 1.0, "path": f}]
+
+    def prefetch(self, params: dict[str, Any], allow_download: bool = False) -> None:
+        super().prefetch(params, allow_download)
+        f = params.get("cache_file")
+        if f and not os.path.exists(f):
+            print(f"dummy: downloading {f}")
+            with open(f, "w") as fh:
+                fh.write("weights")
+
     def load(self, device: str, precision: str, params: dict[str, Any]) -> None:
         self.device, self.precision, self.params = device, precision, dict(params)
         self.audio_s_per_char = float(params.get("audio_s_per_char", 0.06))

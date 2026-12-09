@@ -10,9 +10,12 @@ Requests (``cmd``) and responses (always ``{"ok": true, ...}`` or
 
     hello                              -> {pid, env}
     init     {meters, sampling_hz, keep_traces}            -> {meters, skipped}
-    load     {adapter, device, precision, params, languages, seed}
+    cache_status {adapter, params}     -> {items, cached}        (local check, no network)
+    prefetch {adapter, params, allow_download}  -> {items, seconds}  (download what is missing)
+    load     {adapter, device, precision, params, languages, seed, allow_download}
                                        -> {load: Measurement, prefetch_s, adapter_info}
                                           or {ok: false, unsupported: reason}
+                                          or {ok: false, not_cached: [items]}
     warmup   {texts, language}         -> {durations_s}
     idle     {seconds} | {baseline}    -> {idle: IdleBaseline}   (stored for net energy)
     synth    {texts, language, seed, min_measured_s, audio_path, trace_path}
@@ -64,18 +67,37 @@ class Worker:
                                  keep_traces=req.get("keep_traces", True))
         return {"meters": [m.name for m in self.meters], "skipped": skipped}
 
-    def load(self, req: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _new_adapter(req: dict[str, Any]):
         from .workloads.tts import get_adapter_class
 
-        cls = get_adapter_class(req["adapter"])
-        a = cls()
+        return get_adapter_class(req["adapter"])()
+
+    def cache_status(self, req: dict[str, Any]) -> dict[str, Any]:
+        items = self._new_adapter(req).cache_status(req.get("params") or {})
+        return {"items": items, "cached": all(i["cached"] for i in items)}
+
+    def prefetch(self, req: dict[str, Any]) -> dict[str, Any]:
+        a = self._new_adapter(req)
+        params = req.get("params") or {}
+        t = time.perf_counter()
+        a.prefetch(params, allow_download=bool(req.get("allow_download")))
+        return {"items": a.cache_status(params), "seconds": time.perf_counter() - t}
+
+    def load(self, req: dict[str, Any]) -> dict[str, Any]:
+        from .workloads.tts import NotCachedError
+
+        a = self._new_adapter(req)
         device, precision = req["device"], req.get("precision", "fp32")
         params = req.get("params") or {}
         reason = a.check(device, precision, req.get("languages"))
         if reason:
             return {"ok": False, "unsupported": reason, "error": reason}
         t = time.perf_counter()
-        a.prefetch(params)
+        try:
+            a.prefetch(params, allow_download=bool(req.get("allow_download")))
+        except NotCachedError as e:
+            return {"ok": False, "not_cached": e.items, "error": str(e)}
         prefetch_s = time.perf_counter() - t
         a.set_seed(int(req.get("seed", 0)))
         a.device = device  # so reset/peak memory helpers work during load
@@ -186,7 +208,8 @@ class Worker:
         return self.adapter
 
     def handlers(self) -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
-        return {"hello": self.hello, "init": self.init, "load": self.load, "warmup": self.warmup,
+        return {"hello": self.hello, "init": self.init, "cache_status": self.cache_status,
+                "prefetch": self.prefetch, "load": self.load, "warmup": self.warmup,
                 "idle": self.idle_cmd, "synth": self.synth, "shutdown": self.shutdown}
 
     def handle(self, req: dict[str, Any]) -> dict[str, Any]:

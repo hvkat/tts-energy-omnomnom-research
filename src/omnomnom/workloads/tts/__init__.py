@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import importlib
 
-from .base import Audio, TTSAdapter
+from .base import Audio, NotCachedError, TTSAdapter
 
 ADAPTERS = {
     "kokoro": "omnomnom.workloads.tts.kokoro_adapter:KokoroAdapter",
@@ -22,4 +22,4 @@ def get_adapter_class(name: str) -> type[TTSAdapter]:
     return getattr(importlib.import_module(mod), cls)
 
 
-__all__ = ["ADAPTERS", "Audio", "TTSAdapter", "get_adapter_class"]
+__all__ = ["ADAPTERS", "Audio", "NotCachedError", "TTSAdapter", "get_adapter_class"]

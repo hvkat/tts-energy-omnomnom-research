@@ -33,6 +33,8 @@ from ..meters import close_meters, open_meters
 from ..profiler import Profiler, wait_for_cooldown
 from ..prompts import load_corpus, resolve_corpus_path, size_warnings
 from ..results import append_jsonl, new_session_dir, write_json
+from .cache import check as check_cache
+from .cache import ensure_cached, print_status
 from .client import WorkerClient, WorkerError, venv_python
 from .plan import RunSpec, expand, group_key, order, shard, warmup_texts
 
@@ -224,7 +226,8 @@ def run_experiment(cfg: dict[str, Any], config_path: str | Path | None = None, *
                    resume: str | Path | None = None, shard_spec: tuple[int, int] | None = None,
                    limit: int | None = None, dry_run: bool = False, models: list[str] | None = None,
                    devices: list[str] | None = None, out_dir: str | Path | None = None,
-                   cli_options: dict[str, Any] | None = None) -> int:
+                   cli_options: dict[str, Any] | None = None, download: str = "ask",
+                   ask=None) -> int:
     proto = cfg["protocol"]
     exp = cfg["experiment"]["name"]
     seed = cfg["experiment"]["seed"]
@@ -258,10 +261,16 @@ def run_experiment(cfg: dict[str, Any], config_path: str | Path | None = None, *
         chars = sum(r.chars for r in rs)
         print(f"  {group_key(g)}: {len(rs)} runs, {chars} chars "
               f"(python: {model_cfg[g[0]].get('venv') or 'current interpreter'})")
-    if dry_run or not pending:
-        if not pending:
-            print("Nothing to do.")
+    if not pending:
+        print("Nothing to do.")
         return 0
+    # Cache preflight: before any measurement, so a download question never appears mid-run.
+    used_models = [model_cfg[mid] for mid in dict.fromkeys(g[0] for g in groups)]
+    if dry_run:
+        print_status(check_cache(used_models))
+        return 0
+    if not ensure_cached(used_models, download, str(config_path) if config_path else None, ask=ask):
+        return 1
 
     if session is None:
         session = new_session_dir(out_dir or cfg["experiment"]["output_dir"])
@@ -355,12 +364,15 @@ def _run_group(g: tuple, specs: list[RunSpec], model: dict[str, Any], cfg: dict[
                                             keep_traces=proto["save_traces"]), "init")
             print(f"  worker: python {info['worker']['env']['python']} ({python}), "
                   f"meters {info['meters']['meters']}, log {log_path}")
-            print("  loading model (download on first use is not measured)...")
+            print("  loading model from local files...")
             resp = w.call("load", adapter=model["adapter"], device=device, precision=precision,
-                          params=model.get("params") or {}, languages=languages, seed=seed)
+                          params=model.get("params") or {}, languages=languages, seed=seed,
+                          allow_download=False)
             if not resp.get("ok"):
                 if resp.get("unsupported"):
                     return skip_all(resp["unsupported"], failed=False)
+                if resp.get("not_cached"):
+                    return skip_all(f"{resp['error']} (run: omnomnom cache <config> --download)")
                 return skip_all(f"load failed: {resp.get('error')}")
             load_m = resp["load"]
             info["adapter_info"] = resp["adapter_info"]
@@ -370,8 +382,7 @@ def _run_group(g: tuple, specs: list[RunSpec], model: dict[str, Any], cfg: dict[
                 "model_id": model_id, "adapter": model["adapter"], "device": device, "precision": precision,
                 "t_load_s": load_m["duration_s"], "energy_j": load_m["energy_total_j"],
                 "prefetch_s": resp["prefetch_s"], "peak_vram_mb": resp["peak_vram_mb"], "measurement": load_m})
-            print(f"  load: {load_m['duration_s']:.2f} s, {_f(load_m['energy_total_j'])} J "
-                  f"(prefetch {resp['prefetch_s']:.1f} s, not measured)")
+            print(f"  load: {load_m['duration_s']:.2f} s, {_f(load_m['energy_total_j'])} J")
 
             warm: dict[str, Any] = {}
             for lang in languages:

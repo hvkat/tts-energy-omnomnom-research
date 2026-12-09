@@ -45,6 +45,8 @@ omnomnom info                       # CPU/GPU, driver, power limit, which meters
 omnomnom selftest                   # idle baseline + sleep / CPU / GPU synthetic loads, ~2.5 min
 omnomnom selftest --battery         # same, plus whole-system power from the battery (run unplugged)
 omnomnom validate configs/mvp.json  # check config + prompt corpus, count runs
+omnomnom models                     # models available locally (HF cache or a folder)
+omnomnom cache configs/mvp.json     # are this config's models local? --download fetches the rest
 omnomnom run configs/mvp.json       # the experiment (see below)
 pytest                              # unit tests (no GPU needed)
 ```
@@ -72,7 +74,20 @@ omnomnom run configs/mvp.json --resume results/mvp-kokoro-en/<session>   # conti
 omnomnom run configs/mvp.json --shard 0/2               # half the runs (other machine: --shard 1/2)
 ```
 
-The first Kokoro run downloads the weights (~330 MB) and the spaCy English model; that happens before the load measurement and is not counted.
+### Models: cache, local folders, offline
+
+Nothing is downloaded silently, and measured model loads only read local files (no network at all, so a prepared laptop works offline, e.g. for demos).
+
+```bash
+omnomnom models                              # what is in the Hugging Face cache (~/.cache/huggingface/hub)
+omnomnom models D:\models                    # model folders under a path (usable as "model_dir")
+omnomnom cache configs/mvp.json              # are the config's models available locally? (exit 1 if not)
+omnomnom cache configs/mvp.json --download   # download what is missing (Kokoro: ~341 MB incl. spaCy model)
+```
+
+`omnomnom run` checks every model *before* the first measurement and, if something is missing, lists it with sizes. `--download ask` (default) asks once; without a terminal it stops instead. `--download never` fails fast (demos, offline); `--download always` downloads without asking.
+
+Weights from a folder instead of the cache: set `"params": {"model_dir": "D:/models/kokoro", ...}` with `config.json`, `kokoro-v1_0.pth` and `voices/<voice>.pt` inside. `omnomnom cache ... --download` fills that folder if it is empty. For Kokoro English the spaCy package `en_core_web_sm` must also be installed; offline, install it from its wheel. Pin a Hugging Face revision with `"revision": "<commit>"`.
 
 What happens per **group** (model × device × precision): a worker process starts (`python -m omnomnom.worker`, in the model's `venv` if set), the model is loaded (measured: cold-start time and energy), `warmup_runs` throw-away generations run, then an **idle baseline with the model loaded** (`group_idle_s`). Then all runs of the group in seeded random order, each after a cooldown. Before and after everything there is a session idle baseline with no model loaded (`idle_baseline_s`).
 
@@ -117,7 +132,9 @@ src/omnomnom/
   profiler/    core.py   (sampling threads, counter/integration, idle correction, thermal flags)
   workloads/tts/  base.py (adapter interface) kokoro_adapter.py dummy.py
   runner/      plan.py (matrix, run ids, order, shards)  client.py (worker pipe)  run.py (protocol, rows, summary)
+  runner/cache.py  (pre-run check of local model files, download policy)
   worker.py    (JSON-lines worker process: loads one adapter, measures each call)
+  models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
   config.py env.py results.py prompts.py audio.py synthetic.py cli.py
 configs/mvp.json

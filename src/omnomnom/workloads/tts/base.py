@@ -4,7 +4,8 @@ The worker process calls, in order::
 
     a = Adapter()
     a.check(device, precision, language)   # None, or a reason it is unsupported
-    a.prefetch(params)                      # download weights (NOT measured)
+    a.cache_status(params)                  # what is / is not in the local cache (no network)
+    a.prefetch(params, allow_download)      # resolve local files; download only if allowed (NOT measured)
     a.load(device, precision, params)       # measured as "model load"
     a.synthesize(text, language)            # measured, many times
     a.sync()                                # called inside the measurement: wait for the device
@@ -20,6 +21,15 @@ import random
 import sys
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
+
+
+class NotCachedError(RuntimeError):
+    """Model files are missing from the local cache and downloading was not allowed."""
+
+    def __init__(self, items: list[dict[str, Any]]):
+        self.items = items
+        names = ", ".join(i["name"] for i in items)
+        super().__init__(f"not in local cache: {names}")
 
 
 @dataclass
@@ -68,8 +78,22 @@ class TTSAdapter:
         return None
 
     # -- lifecycle -------------------------------------------------------------------
-    def prefetch(self, params: dict[str, Any]) -> None:
-        """Download / cache anything needed so that ``load`` does no network I/O."""
+    def cache_status(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        """Files/packages the model needs, checked locally without network access.
+
+        One dict per item: ``{"name", "cached": bool, "size_mb": approx or None, "path": ...}``.
+        Empty list = nothing to download.
+        """
+        return []
+
+    def prefetch(self, params: dict[str, Any], allow_download: bool = False) -> None:
+        """Resolve everything ``load`` needs to local files, so that ``load`` does no network I/O.
+
+        Raises NotCachedError if something is missing and ``allow_download`` is False.
+        """
+        missing = [i for i in self.cache_status(params) if not i["cached"]]
+        if missing and not allow_download:
+            raise NotCachedError(missing)
 
     def load(self, device: str, precision: str, params: dict[str, Any]) -> None:
         raise NotImplementedError
