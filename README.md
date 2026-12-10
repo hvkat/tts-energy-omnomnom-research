@@ -1,3 +1,6 @@
+> [!NOTE]
+> Architected and researched by Me, implemented by Claude, inspired by Life.
+
 # tts-energy-omnomnom-research
 
 Research on the energy consumption of local open-source / open-weight TTS models (laptop RTX 3060, Intel i5 11th gen).
