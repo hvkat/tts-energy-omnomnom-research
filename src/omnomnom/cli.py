@@ -13,7 +13,10 @@ from .config import ConfigError, load_config
 from .env import collect_manifest
 from .meters import DEFAULT_METERS, REGISTRY, close_meters, open_meters
 from .profiler import IdleBaseline, Measurement, Profiler
+from .prompts import CorpusError, load_corpus, resolve_corpus_path, size_warnings
+from .prompts import summary as corpus_summary
 from .results import new_session_dir, save_measurement, write_json
+from .runner import cache, expand, parse_shard, run_experiment
 
 
 def _fmt(v: Any, nd: int = 1) -> str:
@@ -252,24 +255,75 @@ def cmd_validate(args: argparse.Namespace) -> int:
     for p in args.configs:
         try:
             cfg = load_config(p)
-        except (ConfigError, OSError) as e:
+            path = resolve_corpus_path(cfg["prompts"]["corpus"], p)
+            corpus = load_corpus(path)
+            n_runs = len(expand(cfg, corpus))
+        except (ConfigError, CorpusError, OSError) as e:
             print(f"[FAIL] {e}")
             rc = 1
             continue
         n_models = len(cfg["models"])
         print(f"[ok]   {p}: experiment {cfg['experiment']['name']!r}, {n_models} model(s), "
               f"meters {cfg['meters']}, output {cfg['experiment']['output_dir']}")
+        sizes = "; ".join(f"{lang}: " + ", ".join(f"{b}={v['n']}" for b, v in bs.items())
+                          for lang, bs in corpus_summary(corpus).items())
+        print(f"       corpus {path} ({sizes}); {n_runs} measured run(s)")
+        for w in size_warnings(corpus):
+            print(f"       corpus warning: {w}")
     return rc
+
+
+QUICK = {"repetitions": 1, "warmup_runs": 1, "idle_baseline_s": 5, "group_idle_s": 5}
 
 
 def cmd_run(args: argparse.Namespace) -> int:
     try:
-        load_config(args.config)
+        cfg = load_config(args.config)
+        shard_spec = parse_shard(args.shard)
+    except (ConfigError, OSError, ValueError) as e:
+        print(e)
+        return 1
+    if args.quick:
+        cfg["protocol"].update(QUICK)
+        cfg["protocol"]["cooldown"]["seconds"] = min(cfg["protocol"]["cooldown"]["seconds"], 1)
+        print(f"--quick: protocol overridden with {QUICK} (smoke test, not for results)")
+    if args.reps is not None:
+        cfg["protocol"]["repetitions"] = args.reps
+    try:
+        return run_experiment(
+            cfg, args.config, resume=args.resume, shard_spec=shard_spec, limit=args.limit,
+            dry_run=args.dry_run, models=args.models, devices=args.devices, out_dir=args.out,
+            cli_options={k: v for k, v in vars(args).items() if k != "func"}, download=args.download,
+        )
+    except (CorpusError, ValueError) as e:
+        print(f"error: {e}")
+        return 1
+
+
+def cmd_cache(args: argparse.Namespace) -> int:
+    try:
+        cfg = load_config(args.config)
     except (ConfigError, OSError) as e:
         print(e)
         return 1
-    print("Config is valid. The experiment runner (TTS adapters + worker) is planned for Day 3.")
-    return 2
+    models = [m for m in cfg["models"] if not args.models or m["id"] in args.models]
+    status = cache.check(models)
+    cache.print_status(status)
+    need = [m for m in models if cache.missing_items(status[m["id"]])]
+    if need and args.download:
+        if not cache.download(need, status):
+            return 1
+        print("All models are available locally; runs will not need the internet.")
+        return 0
+    if need:
+        print(f"Download with: omnomnom cache {args.config} --download")
+    return 1 if need or any(st["error"] for st in status.values()) else 0
+
+
+def cmd_models(args: argparse.Namespace) -> int:
+    from .models_list import list_models
+
+    return list_models(args.paths)
 
 
 # ----------------------------------------------------------------------------------
@@ -300,8 +354,31 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("configs", nargs="+")
     s.set_defaults(func=cmd_validate)
 
-    s = sub.add_parser("run", help="run an experiment from a config (Day 3)")
+    s = sub.add_parser("models", help="list models available locally (Hugging Face cache or a folder)")
+    s.add_argument("paths", nargs="*", help="HF cache or folder(s) to scan (default: the Hugging Face cache)")
+    s.set_defaults(func=cmd_models)
+
+    s = sub.add_parser("cache", help="check which models are available locally; --download fetches the rest")
     s.add_argument("config")
+    s.add_argument("--download", action="store_true", help="download what is missing")
+    s.add_argument("--models", nargs="+", help="only these model ids")
+    s.set_defaults(func=cmd_cache)
+
+    s = sub.add_parser("run", help="run an experiment from a config")
+    s.add_argument("config")
+    s.add_argument("--dry-run", action="store_true", help="show the run matrix and exit")
+    s.add_argument("--resume", metavar="SESSION_DIR", help="continue a session; runs already ok are skipped")
+    s.add_argument("--shard", metavar="I/N", help="run only shard I of N (0-based), e.g. 0/2 and 1/2")
+    s.add_argument("--limit", type=int, help="run at most this many runs")
+    s.add_argument("--models", nargs="+", help="only these model ids")
+    s.add_argument("--devices", nargs="+", choices=["cpu", "cuda"], help="only these devices")
+    s.add_argument("--reps", type=int, help="override protocol.repetitions")
+    s.add_argument("--quick", action="store_true",
+                   help="smoke test: 1 rep, 1 warm-up, 5 s idle baselines (not for results)")
+    s.add_argument("--out", help="output base directory (default: experiment.output_dir)")
+    s.add_argument("--download", choices=cache.POLICIES, default="ask",
+                   help="models missing locally: ask once before starting (default; 'never' without a "
+                        "terminal), never (fail fast, e.g. demos/offline), always")
     s.set_defaults(func=cmd_run)
     return p
 

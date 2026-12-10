@@ -6,8 +6,9 @@ See [PLAN.md](PLAN.md) for the research plan, metrics and MVP scope.
 
 ## Status
 
-- **Day 2 (code done, waiting for the laptop selftest):** `omnomnom` package: meters (NVML, RAPL, battery, psutil), workload-agnostic profiler, config schema, `info` / `selftest` / `validate` commands, tests.
-- **Day 3 (next):** Kokoro adapter, worker process, experiment runner, prompt corpus v0.
+- **Day 2:** `omnomnom` package: meters (NVML, RAPL, battery, psutil), workload-agnostic profiler, config schema, `info` / `selftest` / `validate` commands, tests.
+- **Day 3 (code done, needs a first run on the laptop):** TTS adapter interface + **Kokoro-82M adapter**, **worker process** (one per model/device, own venv possible), **experiment runner** (`omnomnom run`: matrix, randomised order, idle baselines, cooldown, resume, shards), **prompt corpus v0** (EN, 29 prompts). Tested with a dummy adapter and a stubbed `kokoro`; real Kokoro weights could not be downloaded in the dev container.
+- **Day 4 (next):** MVP run on the laptop, Whisper WER/CER.
 
 ## Install
 
@@ -21,8 +22,9 @@ cd tts-energy-omnomnom-research
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 pip install -e ".[nvidia,dev]"
-# GPU load for the selftest (also needed for Kokoro on Day 3). Pick the CUDA 12.x command from pytorch.org, e.g.:
+# GPU load for the selftest and Kokoro on CUDA. Pick the CUDA 12.x command from pytorch.org, e.g.:
 pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -e ".[kokoro]"            # after torch, so pip keeps the CUDA build
 ```
 
 **Linux:**
@@ -31,6 +33,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cu126
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[nvidia,dev]"
 pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -e ".[kokoro]"
 # CPU energy (RAPL) is root-only since kernel 5.10; allow reading until next reboot:
 sudo chmod o+r /sys/class/powercap/intel-rapl:*/energy_uj /sys/class/powercap/intel-rapl:*:*/energy_uj
 ```
@@ -41,7 +44,10 @@ sudo chmod o+r /sys/class/powercap/intel-rapl:*/energy_uj /sys/class/powercap/in
 omnomnom info                       # CPU/GPU, driver, power limit, which meters work and why not
 omnomnom selftest                   # idle baseline + sleep / CPU / GPU synthetic loads, ~2.5 min
 omnomnom selftest --battery         # same, plus whole-system power from the battery (run unplugged)
-omnomnom validate configs/mvp.json  # check an experiment config against the schema
+omnomnom validate configs/mvp.json  # check config + prompt corpus, count runs
+omnomnom models                     # models available locally (HF cache or a folder)
+omnomnom cache configs/mvp.json     # are this config's models local? --download fetches the rest
+omnomnom run configs/mvp.json       # the experiment (see below)
 pytest                              # unit tests (no GPU needed)
 ```
 
@@ -56,6 +62,52 @@ pytest                              # unit tests (no GPU needed)
 | `idle drift/…` | idle power at the end vs. start of the session |
 
 Close other apps, use AC power, and keep the OEM performance mode fixed while measuring.
+
+## Running an experiment
+
+```bash
+omnomnom run configs/mvp.json --dry-run                 # matrix: groups, number of runs
+omnomnom run configs/mvp.json --quick --limit 10        # smoke test: 1 rep, short baselines, 10 runs
+omnomnom run configs/mvp.json                           # MVP: Kokoro, CPU + CUDA, 190 runs
+omnomnom run configs/mvp.json --devices cuda            # only one device
+omnomnom run configs/mvp.json --resume results/mvp-kokoro-en/<session>   # continue after a crash / Ctrl+C
+omnomnom run configs/mvp.json --shard 0/2               # half the runs (other machine: --shard 1/2)
+```
+
+### Models: cache, local folders, offline
+
+Nothing is downloaded silently, and measured model loads only read local files (no network at all, so a prepared laptop works offline, e.g. for demos).
+
+```bash
+omnomnom models                              # what is in the Hugging Face cache (~/.cache/huggingface/hub)
+omnomnom models D:\models                    # model folders under a path (usable as "model_dir")
+omnomnom cache configs/mvp.json              # are the config's models available locally? (exit 1 if not)
+omnomnom cache configs/mvp.json --download   # download what is missing (Kokoro: ~341 MB incl. spaCy model)
+```
+
+`omnomnom run` checks every model *before* the first measurement and, if something is missing, lists it with sizes. `--download ask` (default) asks once; without a terminal it stops instead. `--download never` fails fast (demos, offline); `--download always` downloads without asking.
+
+Weights from a folder instead of the cache: set `"params": {"model_dir": "D:/models/kokoro", ...}` with `config.json`, `kokoro-v1_0.pth` and `voices/<voice>.pt` inside. `omnomnom cache ... --download` fills that folder if it is empty. For Kokoro English the spaCy package `en_core_web_sm` must also be installed; offline, install it from its wheel. Pin a Hugging Face revision with `"revision": "<commit>"`.
+
+What happens per **group** (model × device × precision): a worker process starts (`python -m omnomnom.worker`, in the model's `venv` if set), the model is loaded (measured: cold-start time and energy), `warmup_runs` throw-away generations run, then an **idle baseline with the model loaded** (`group_idle_s`). Then all runs of the group in seeded random order, each after a cooldown. Before and after everything there is a session idle baseline with no model loaded (`idle_baseline_s`).
+
+Scenarios: `single` (one prompt per call), `sequence` (N prompts as N calls in one measurement) plus its twin `concat` (the same text in one call), `burst` (N calls of one bucket). Calls shorter than `min_measured_s` are repeated *k* times inside one measurement and divided by *k* (column `k`).
+
+Output, `results/<experiment>/<session>/`:
+
+| File | Content |
+|------|---------|
+| `runs.jsonl` | **one row per measured run**: ids (model, device, precision, language, scenario, bucket, prompt ids, rep), `t_gen_s`, `t_audio_s`, `rtf`, `energy_j`, `energy_net_j`, `energy_net_by_kind_j` (gpu/cpu/dram), **`j_per_audio_s`**, `j_per_char`, `p_avg_w`, temperatures, throttle flags, peak VRAM/RSS, `n_chunks`, audio peak/RMS, full measurement |
+| `loads.jsonl` | model load time and energy per group |
+| `summary.json` | medians per model/device/scenario/bucket (also printed at the end) |
+| `manifest.json`, `workers/*.json` | runner and worker environments, adapter info (model revision, voice), warm-up times, idle baselines |
+| `idle_start.json`, `idle_end.json` | session idle baselines (drift check) |
+| `audio/`, `traces/`, `logs/` | WAVs, power/thermal time series, worker stderr |
+| `skipped.jsonl` | groups that could not run (e.g. CUDA unavailable) |
+
+Net energy is relative to the *loaded-model* idle baseline, so it is the marginal cost of a call; the cost of keeping a model resident is group idle − session idle. Run ids are hashes of the run parameters, which is what makes `--resume` and `--shard` work.
+
+**Adding a model:** write `src/omnomnom/workloads/tts/<name>.py` with a `TTSAdapter` subclass (`check`, `prefetch`, `load`, `synthesize` → `Audio`) and register it in `workloads/tts/__init__.py` (or use `"adapter": "package.module:Class"` in the config). Models with conflicting dependencies get their own `venv` in the config; install `omnomnom` there too (`pip install -e .`).
 
 ## Using the profiler in Python
 
@@ -78,8 +130,14 @@ print(m.total(net=True), m.domains["gpu0"].energy_j, m.thermal)
 src/omnomnom/
   meters/      nvml.py rapl.py battery.py psutil_meter.py   (energy + telemetry backends)
   profiler/    core.py   (sampling threads, counter/integration, idle correction, thermal flags)
+  workloads/tts/  base.py (adapter interface) kokoro_adapter.py dummy.py
+  runner/      plan.py (matrix, run ids, order, shards)  client.py (worker pipe)  run.py (protocol, rows, summary)
+  runner/cache.py  (pre-run check of local model files, download policy)
+  worker.py    (JSON-lines worker process: loads one adapter, measures each call)
+  models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
-  config.py env.py results.py synthetic.py cli.py
+  config.py env.py results.py prompts.py audio.py synthetic.py cli.py
 configs/mvp.json
+prompts/v0.jsonl   (EN corpus, see prompts/README.md)
 tests/
 ```
