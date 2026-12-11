@@ -9,6 +9,8 @@ from .base import Audio, NotCachedError, TTSAdapter
 
 ADAPTERS = {
     "kokoro": "omnomnom.workloads.tts.kokoro_adapter:KokoroAdapter",
+    "piper": "omnomnom.workloads.tts.piper_adapter:PiperAdapter",
+    "qwen3_tts": "omnomnom.workloads.tts.qwen3_tts_adapter:Qwen3TTSAdapter",
     "dummy": "omnomnom.workloads.tts.dummy:DummyAdapter",
 }
 

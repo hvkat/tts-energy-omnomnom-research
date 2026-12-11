@@ -22,9 +22,15 @@ POLICIES = ("ask", "never", "always")
 
 
 def _query(model: dict[str, Any], cmd: str, **kw: Any) -> dict[str, Any]:
-    """Run one cache command in a short-lived worker in the model's own environment."""
-    with WorkerClient(venv_python(model.get("venv"))) as w:  # stderr -> terminal (download progress)
-        return w.call(cmd, adapter=model["adapter"], params=model.get("params") or {}, **kw)
+    """Run one cache command in a short-lived worker in the model's own environment.
+
+    TTS models use ``omnomnom.worker`` with their adapter and params; other entries
+    (the ASR model) name their own ``worker`` module and ``request`` fields.
+    """
+    module = model.get("worker", "omnomnom.worker")
+    req = model.get("request") or {"adapter": model["adapter"], "params": model.get("params") or {}}
+    with WorkerClient(venv_python(model.get("venv")), module=module) as w:  # stderr -> terminal (progress)
+        return w.call(cmd, **req, **kw)
 
 
 def check(models: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

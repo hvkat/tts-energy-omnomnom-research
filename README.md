@@ -11,7 +11,8 @@ See [PLAN.md](PLAN.md) for the research plan, metrics and MVP scope.
 
 - **Day 2:** `omnomnom` package: meters (NVML, RAPL, battery, psutil), workload-agnostic profiler, config schema, `info` / `selftest` / `validate` commands, tests.
 - **Day 3 (code done, needs a first run on the laptop):** TTS adapter interface + **Kokoro-82M adapter**, **worker process** (one per model/device, own venv possible), **experiment runner** (`omnomnom run`: matrix, randomised order, idle baselines, cooldown, resume, shards), **prompt corpus v0** (EN, 29 prompts). Tested with a dummy adapter and a stubbed `kokoro`; real Kokoro weights could not be downloaded in the dev container.
-- **Day 4 (next):** MVP run on the laptop, Whisper WER/CER.
+- **Day 4 (code done, needs the laptop):** **Whisper WER/CER evaluation** (`omnomnom eval`, also automatic at the end of `run`), **Piper EN adapter** (ONNX, LJSpeech voice), **Qwen3-TTS 0.6B CustomVoice adapter** (own venv), configs `piper-en.json` and `qwen3-tts-en.json`. Tested here with a tiny random Whisper (real `transformers` 4.57 and 5.x code paths, short and long-form), a tiny fake Piper voice (real `piper-tts` + onnxruntime) and a stubbed `qwen_tts`. Hugging Face is not reachable from the dev container, so no real model has run yet: **the MVP run on the laptop is the next step.**
+- **Day 5 (next):** aggregation, plots, `reports/mvp-results.md`.
 
 ## Install
 
@@ -28,6 +29,15 @@ pip install -e ".[nvidia,dev]"
 # GPU load for the selftest and Kokoro on CUDA. Pick the CUDA 12.x command from pytorch.org, e.g.:
 pip install torch --index-url https://download.pytorch.org/whl/cu126
 pip install -e ".[kokoro]"            # after torch, so pip keeps the CUDA build
+pip install -e ".[asr,piper]"         # Whisper WER/CER evaluation; Piper (shares this venv)
+```
+
+Qwen3-TTS gets **its own venv** (`qwen-tts` pins `transformers`), which `configs/qwen3-tts-en.json` points to as `.venvs/qwen3`:
+
+```powershell
+py -3.12 -m venv .venvs\qwen3
+.venvs\qwen3\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
+.venvs\qwen3\Scripts\python -m pip install -e ".[qwen3,nvidia]"
 ```
 
 **Linux:**
@@ -37,6 +47,10 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[nvidia,dev]"
 pip install torch --index-url https://download.pytorch.org/whl/cu126
 pip install -e ".[kokoro]"
+pip install -e ".[asr,piper]"
+python3 -m venv .venvs/qwen3           # Qwen3-TTS: own venv
+.venvs/qwen3/bin/pip install torch --index-url https://download.pytorch.org/whl/cu126
+.venvs/qwen3/bin/pip install -e ".[qwen3,nvidia]"
 # CPU energy (RAPL) is root-only since kernel 5.10; allow reading until next reboot:
 sudo chmod o+r /sys/class/powercap/intel-rapl:*/energy_uj /sys/class/powercap/intel-rapl:*:*/energy_uj
 ```
@@ -51,6 +65,7 @@ omnomnom validate configs/mvp.json  # check config + prompt corpus, count runs
 omnomnom models                     # models available locally (HF cache or a folder)
 omnomnom cache configs/mvp.json     # are this config's models local? --download fetches the rest
 omnomnom run configs/mvp.json       # the experiment (see below)
+omnomnom eval results/mvp-kokoro-en/<session>   # WER/CER of a session's audio (re-run / resume)
 pytest                              # unit tests (no GPU needed)
 ```
 
@@ -102,13 +117,46 @@ Output, `results/<experiment>/<session>/`:
 |------|---------|
 | `runs.jsonl` | **one row per measured run**: ids (model, device, precision, language, scenario, bucket, prompt ids, rep), `t_gen_s`, `t_audio_s`, `rtf`, `energy_j`, `energy_net_j`, `energy_net_by_kind_j` (gpu/cpu/dram), **`j_per_audio_s`**, `j_per_char`, `p_avg_w`, temperatures, throttle flags, peak VRAM/RSS, `n_chunks`, audio peak/RMS, full measurement |
 | `loads.jsonl` | model load time and energy per group |
-| `summary.json` | medians per model/device/scenario/bucket (also printed at the end) |
+| `summary.json` | medians per model/device/scenario/bucket, plus pooled `wer` / `cer` (also printed at the end) |
 | `manifest.json`, `workers/*.json` | runner and worker environments, adapter info (model revision, voice), warm-up times, idle baselines |
 | `idle_start.json`, `idle_end.json` | session idle baselines (drift check) |
 | `audio/`, `traces/`, `logs/` | WAVs, power/thermal time series, worker stderr |
 | `skipped.jsonl` | groups that could not run (e.g. CUDA unavailable) |
+| `asr.jsonl` | one row per evaluated run: reference, Whisper transcript, both normalized, `wer`, `cer` and the error counts (see below) |
 
 Net energy is relative to the *loaded-model* idle baseline, so it is the marginal cost of a call; the cost of keeping a model resident is group idle − session idle. Run ids are hashes of the run parameters, which is what makes `--resume` and `--shard` work.
+
+### Intelligibility: WER / CER (Whisper round-trip)
+
+With `"evaluation": {"asr": {"enabled": true, ...}}` (all three configs), `omnomnom run` transcribes every saved WAV with Whisper **after** all measurements and the end idle baseline, so ASR never overlaps a measured run and its energy is never counted. The ASR runs in its own worker process (`evaluation.asr.venv`, default: the current interpreter, which needs `torch` + `transformers`: `pip install -e ".[asr]"`).
+
+- Model `large-v3-turbo` → `openai/whisper-large-v3-turbo` (~1.6 GB), fp16 on CUDA, greedy decoding (deterministic). It is part of the cache preflight: `omnomnom cache` / `run` list it with the TTS models, nothing is downloaded mid-run.
+- Reference = the prompt text(s) the run spoke (`sequence`/`burst`: all prompts joined), rebuilt from the corpus and checked against the run's character count, so an edited corpus is detected instead of scored.
+- Both texts go through **Whisper's `EnglishTextNormalizer`** (`BasicTextNormalizer` for other languages), then WER = (S + D + I) / reference words, CER the same over characters. Raw transcripts are kept.
+- `summary.json` WER/CER are **pooled** per group (sum of errors / sum of reference words), not means of per-run rates.
+
+```bash
+omnomnom eval results/mvp-kokoro-en/<session>                  # evaluate what is missing (resumable)
+omnomnom eval <session> --asr-device cpu --asr-model small    # other settings than the config's
+omnomnom eval <session> --force                               # redo all (new rows are appended; latest wins)
+```
+
+Audio of tiny prompts (XS, ~1 s) is hard for any ASR, so expect noisy WER there; S/M/L are the meaningful buckets.
+
+### Models
+
+| Adapter | Config | Notes |
+|---------|--------|-------|
+| `kokoro` | `configs/mvp.json` | Kokoro-82M, voice `af_heart`, CPU + CUDA, fp32 |
+| `piper` | `configs/piper-en.json` | Piper, voice `en_US-ljspeech-medium` (LJSpeech: public domain; other voices have their own licences), CPU (CUDA needs `onnxruntime-gpu`). Params: `voice`, `model_dir` (folder with `<voice>.onnx` + `.onnx.json`), `speaker_id`, `length_scale`, `noise_scale`, `noise_w_scale`, `cpu_threads` |
+| `qwen3_tts` | `configs/qwen3-tts-en.json` | Qwen3-TTS-12Hz-0.6B-**CustomVoice**, speaker `Ryan`, bf16 on CUDA (fp32 also possible; fp16 CUDA only). Own venv. Sampling is seeded. Params: `repo_id`, `speaker`, `model_dir`, `attn_implementation`, `do_sample`, `max_new_tokens`, `generate_kwargs`. Base (voice cloning) checkpoints are phase 2 |
+
+```bash
+omnomnom cache configs/piper-en.json --download        # ~63 MB voice + Whisper
+omnomnom run configs/piper-en.json
+omnomnom cache configs/qwen3-tts-en.json --download    # ~2.5 GB + Whisper
+omnomnom run configs/qwen3-tts-en.json
+```
 
 **Adding a model:** write `src/omnomnom/workloads/tts/<name>.py` with a `TTSAdapter` subclass (`check`, `prefetch`, `load`, `synthesize` → `Audio`) and register it in `workloads/tts/__init__.py` (or use `"adapter": "package.module:Class"` in the config). Models with conflicting dependencies get their own `venv` in the config; install `omnomnom` there too (`pip install -e .`).
 
@@ -133,14 +181,16 @@ print(m.total(net=True), m.domains["gpu0"].energy_j, m.thermal)
 src/omnomnom/
   meters/      nvml.py rapl.py battery.py psutil_meter.py   (energy + telemetry backends)
   profiler/    core.py   (sampling threads, counter/integration, idle correction, thermal flags)
-  workloads/tts/  base.py (adapter interface) kokoro_adapter.py dummy.py
+  workloads/tts/  base.py (adapter interface) kokoro_adapter.py piper_adapter.py qwen3_tts_adapter.py dummy.py
+  evaluators/  asr.py (Whisper backend)  asr_worker.py (ASR worker process)  text.py (WER/CER)
   runner/      plan.py (matrix, run ids, order, shards)  client.py (worker pipe)  run.py (protocol, rows, summary)
   runner/cache.py  (pre-run check of local model files, download policy)
+  runner/evaluate.py  (WER/CER of a session: omnomnom eval)
   worker.py    (JSON-lines worker process: loads one adapter, measures each call)
   models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
   config.py env.py results.py prompts.py audio.py synthetic.py cli.py
-configs/mvp.json
+configs/mvp.json  configs/piper-en.json  configs/qwen3-tts-en.json
 prompts/v0.jsonl   (EN corpus, see prompts/README.md)
 tests/
 ```

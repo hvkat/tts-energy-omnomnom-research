@@ -20,7 +20,10 @@ from typing import Any
 
 WEIGHT_EXT = (".pth", ".pt", ".safetensors", ".onnx", ".bin", ".gguf", ".ckpt")
 #: repo ids an adapter in this package can load (for the "adapter" hint)
-KNOWN_REPOS = {"hexgrad/Kokoro-82M": "kokoro", "hexgrad/Kokoro-82M-v1.1-zh": "kokoro"}
+KNOWN_REPOS = {"hexgrad/Kokoro-82M": "kokoro", "hexgrad/Kokoro-82M-v1.1-zh": "kokoro",
+               "rhasspy/piper-voices": "piper",
+               "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice": "qwen3_tts", "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice": "qwen3_tts",
+               "openai/whisper-large-v3-turbo": "asr (evaluation)", "openai/whisper-large-v3": "asr (evaluation)"}
 SKIP_DIRS = {".git", "__pycache__", ".venv", ".venvs", "node_modules", "blobs", ".locks"}
 
 
@@ -72,6 +75,16 @@ def scan_hf_cache(path: Path) -> list[dict[str, Any]]:
     return out
 
 
+def _guess_adapter(d: Path, weights: list[str], filenames: list[str]) -> str | None:
+    if any(w.startswith("kokoro") for w in weights) and "config.json" in filenames:
+        return "kokoro"
+    if any(w.endswith(".onnx") and f"{w}.json" in filenames for w in weights):
+        return "piper"  # <voice>.onnx + <voice>.onnx.json; "voice" = the file name without .onnx
+    if "config.json" in filenames and (d / "speech_tokenizer" / "config.json").is_file():
+        return "qwen3_tts"
+    return None
+
+
 def scan_dir(path: Path, max_depth: int = 4) -> list[dict[str, Any]]:
     """Folders that look like a model: weight files directly inside (voice packs excluded)."""
     out = []
@@ -87,7 +100,7 @@ def scan_dir(path: Path, max_depth: int = 4) -> list[dict[str, Any]]:
         if not weights:
             continue
         files = [d / f for f in filenames] + [p for p in (d / "voices").glob("*") if p.is_file()]
-        adapter = "kokoro" if any(w.startswith("kokoro") for w in weights) and "config.json" in filenames else None
+        adapter = _guess_adapter(d, weights, filenames)
         out.append({
             "location": str(d),
             "size_mb": _size(files) / 2**20,

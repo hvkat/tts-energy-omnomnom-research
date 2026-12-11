@@ -1,4 +1,4 @@
-"""Command line: ``omnomnom info | selftest | validate | run``."""
+"""Command line: ``omnomnom info | selftest | validate | models | cache | run | eval``."""
 
 from __future__ import annotations
 
@@ -320,6 +320,49 @@ def cmd_cache(args: argparse.Namespace) -> int:
     return 1 if need or any(st["error"] for st in status.values()) else 0
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    """WER/CER of a finished session's audio (also runs automatically at the end of ``run``)."""
+    from pathlib import Path
+
+    from .runner.evaluate import evaluate_session
+    from .runner.run import write_summary
+
+    session = Path(args.session)
+    man_path = session / "manifest.json"
+    if not (session / "runs.jsonl").exists():
+        print(f"{session}: no runs.jsonl (not a session folder?)")
+        return 1
+    man = json.loads(man_path.read_text("utf-8")) if man_path.exists() else {}
+    if args.config:
+        try:
+            cfg = load_config(args.config)
+        except (ConfigError, OSError) as e:
+            print(e)
+            return 1
+    else:
+        cfg = man.get("config") or {}
+    asr_cfg = dict((cfg.get("evaluation") or {}).get("asr") or {})
+    for key in ("model", "device", "venv", "backend", "precision"):
+        v = getattr(args, f"asr_{key}")
+        if v is not None:
+            asr_cfg[key] = v
+    corpus_path = args.corpus or (man.get("corpus") or {}).get("path")
+    if not corpus_path and cfg.get("prompts"):
+        corpus_path = str(resolve_corpus_path(cfg["prompts"]["corpus"], args.config))
+    if not corpus_path:
+        print("Cannot tell which prompt corpus the session used; pass --corpus")
+        return 1
+    try:
+        corpus = load_corpus(corpus_path)
+    except CorpusError as e:
+        print(f"error: {e}")
+        return 1
+    n_err = evaluate_session(session, asr_cfg, corpus, force=args.force, limit=args.limit,
+                             download=args.download)
+    write_summary(session, True)
+    return 1 if n_err else 0
+
+
 def cmd_models(args: argparse.Namespace) -> int:
     from .models_list import list_models
 
@@ -380,6 +423,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help="models missing locally: ask once before starting (default; 'never' without a "
                         "terminal), never (fail fast, e.g. demos/offline), always")
     s.set_defaults(func=cmd_run)
+
+    s = sub.add_parser("eval", help="WER/CER of a session's audio via Whisper (resumable; not measured)")
+    s.add_argument("session", help="results/<experiment>/<session> folder")
+    s.add_argument("--config", help="take evaluation.asr from this config instead of the session's manifest")
+    s.add_argument("--corpus", help="prompt corpus (default: the one recorded in the manifest)")
+    s.add_argument("--asr-model", help="e.g. large-v3-turbo, small, or a repo id")
+    s.add_argument("--asr-device", choices=["cpu", "cuda"])
+    s.add_argument("--asr-precision", choices=["auto", "fp32", "fp16", "bf16"])
+    s.add_argument("--asr-venv", help="Python environment with torch + transformers for the ASR worker")
+    s.add_argument("--asr-backend", choices=["transformers", "dummy"], help=argparse.SUPPRESS)
+    s.add_argument("--force", action="store_true", help="re-evaluate runs that already have a result")
+    s.add_argument("--limit", type=int, help="evaluate at most this many runs")
+    s.add_argument("--download", choices=cache.POLICIES, default="ask",
+                   help="ASR model missing locally: ask (default), never, always")
+    s.set_defaults(func=cmd_eval)
     return p
 
 

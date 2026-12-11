@@ -326,7 +326,9 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
 - [ ] Exact i5 model (likely an H-series in an RTX 3060 laptop, but check).
 - [ ] Does the laptop GPU expose the NVML total-energy counter? (Check on day 1; fallback = integrate power samples.)
 - [ ] Linux dual boot: when? (Windows is fine for first development and GPU-only measurements.)
-- [ ] Pick Kokoro voice(s) for EN (and Piper EN voice + its dataset license, if added).
+- [ ] Pick Kokoro voice(s) for EN. (Piper EN: `en_US-ljspeech-medium`, LJSpeech = public domain; decided 2026-12-10.)
+- [x] Qwen3-TTS MVP setup: 0.6B **CustomVoice**, preset speaker `Ryan`, bf16 on CUDA, own venv (decided 2026-12-10).
+- [x] ASR for WER/CER: Whisper `large-v3-turbo` via `transformers`, Whisper's English normalizer, greedy decoding; runs after the measurements (`omnomnom eval`).
 - [ ] Does Qwen3-TTS 0.6B fit and run in 6 GB VRAM on Windows? (community reports: 4–6 GB)
 - [ ] Electricity price and grid CO₂ factor sources for the derived metrics.
 

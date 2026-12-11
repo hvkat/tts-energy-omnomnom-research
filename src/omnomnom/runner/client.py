@@ -28,7 +28,7 @@ def venv_python(venv: str | None) -> str:
 
 
 class WorkerClient:
-    def __init__(self, python: str, log_path: Path | None = None):
+    def __init__(self, python: str, log_path: Path | None = None, module: str = "omnomnom.worker"):
         self.log_path = log_path
         self._log: IO | None = None
         if log_path is not None:
@@ -36,7 +36,7 @@ class WorkerClient:
             self._log = open(log_path, "ab")
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
         self.proc = subprocess.Popen(
-            [python, "-m", "omnomnom.worker"],
+            [python, "-m", module],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=self._log if self._log is not None else None,
             env=env, text=True, encoding="utf-8", bufsize=1,

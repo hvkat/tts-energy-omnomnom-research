@@ -1,0 +1,34 @@
+{
+  "schema_version": "0.1",
+  "experiment": {
+    "name": "qwen3-tts-en",
+    "description": "Qwen3-TTS 0.6B CustomVoice (autoregressive LLM-based), preset speaker Ryan, bf16 on CUDA. Runs in its own venv (qwen-tts pins transformers). CPU works but is very slow for the L prompts; add \"cpu\" with precision fp32 if wanted.",
+    "output_dir": "results/qwen3-tts-en",
+    "seed": 1234
+  },
+  "protocol": {
+    "repetitions": 5, "warmup_runs": 3, "idle_baseline_s": 60, "group_idle_s": 30,
+    "cooldown": { "mode": "time", "seconds": 3, "max_gpu_temp_c": null },
+    "randomize_order": true, "sampling_hz": 20,
+    "min_measured_s": 1.0, "save_traces": true, "save_audio": "all"
+  },
+  "meters": ["nvml", "rapl", "psutil"],
+  "models": [
+    {
+      "id": "qwen3-tts-0.6b-cv-ryan",
+      "adapter": "qwen3_tts",
+      "venv": ".venvs/qwen3",
+      "params": { "repo_id": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice", "speaker": "Ryan", "attn_implementation": "sdpa" },
+      "devices": ["cuda"],
+      "precisions": ["bf16"],
+      "languages": ["en"]
+    }
+  ],
+  "prompts": { "corpus": "prompts/v0.jsonl", "languages": ["en"], "buckets": ["xs", "s", "m", "l"], "per_bucket": 5 },
+  "scenarios": [
+    { "type": "single" },
+    { "type": "sequence", "bucket": "s", "n": 10 }
+  ],
+  "evaluation": { "asr": { "enabled": true, "model": "large-v3-turbo", "device": "cuda" } },
+  "derived": { "electricity_price_pln_per_kwh": null, "grid_kgco2e_per_kwh": null }
+}

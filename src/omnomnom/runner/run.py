@@ -9,6 +9,7 @@ Session layout (``<output_dir>/<session>/``)::
     loads.jsonl            one row per model load (cold start: time + energy)
     runs.jsonl             one row per measured run (tidy; the main result)
     skipped.jsonl          groups that could not run (unsupported device/precision, crash)
+    asr.jsonl              WER/CER per run (Whisper round-trip; see runner.evaluate)
     traces/<label>.json    raw power/thermal time series per run
     audio/<label>.wav      generated audio
     logs/<group>.log       worker stderr (library output, tracebacks)
@@ -36,6 +37,7 @@ from ..results import append_jsonl, new_session_dir, write_json
 from .cache import check as check_cache
 from .cache import ensure_cached, print_status
 from .client import WorkerClient, WorkerError, venv_python
+from .evaluate import asr_cache_entry, evaluate_session, load_asr
 from .plan import RunSpec, expand, group_key, order, shard, warmup_texts
 
 SUMMED = ("gpu", "cpu", "dram")
@@ -149,13 +151,22 @@ def _progress(i: int, n: int, spec: RunSpec, row: dict[str, Any]) -> str:
             f"P={_f(row['p_avg_w'], 1)} W")
 
 
-def summarize(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Medians per (model, device, precision, language, scenario, bucket)."""
-    groups: dict[tuple, list[dict]] = {}
+def summarize(rows: list[dict[str, Any]], asr: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Medians per (model, device, precision, language, scenario, bucket).
+
+    With ``asr`` ({run_id: asr row}), also pooled WER / CER of the group's runs
+    (sum of errors / sum of reference words or characters).
+    """
+    from ..evaluators.text import pooled
+
+    latest: dict[str, dict] = {}
     for r in rows:
         if r.get("status") == "ok":
-            key = (r["model_id"], r["device"], r["precision"], r["language"], r["scenario"], r["bucket"])
-            groups.setdefault(key, []).append(r)
+            latest[r["run_id"]] = r  # a resumed session can hold a run twice: keep its latest row
+    groups: dict[tuple, list[dict]] = {}
+    for r in latest.values():
+        key = (r["model_id"], r["device"], r["precision"], r["language"], r["scenario"], r["bucket"])
+        groups.setdefault(key, []).append(r)
 
     def med(rs: list[dict], k: str) -> float | None:
         vals = [r[k] for r in rs if r.get(k) is not None]
@@ -163,10 +174,14 @@ def summarize(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     out = []
     for key, rs in groups.items():
-        out.append(dict(zip(("model_id", "device", "precision", "language", "scenario", "bucket"), key),
-                        n=len(rs), t_gen_s=med(rs, "t_gen_s"), t_audio_s=med(rs, "t_audio_s"), rtf=med(rs, "rtf"),
-                        energy_net_j=med(rs, "energy_net_j"), j_per_audio_s=med(rs, "j_per_audio_s"),
-                        p_avg_w=med(rs, "p_avg_w")))
+        d = dict(zip(("model_id", "device", "precision", "language", "scenario", "bucket"), key),
+                 n=len(rs), t_gen_s=med(rs, "t_gen_s"), t_audio_s=med(rs, "t_audio_s"), rtf=med(rs, "rtf"),
+                 energy_net_j=med(rs, "energy_net_j"), j_per_audio_s=med(rs, "j_per_audio_s"),
+                 p_avg_w=med(rs, "p_avg_w"))
+        evaluated = [asr[r["run_id"]] for r in rs if asr and r["run_id"] in asr]
+        if asr is not None:
+            d.update(n_asr=len(evaluated), **(pooled(evaluated) if evaluated else {"wer": None, "cer": None}))
+        out.append(d)
     bucket_order = {b: i for i, b in enumerate(("xs", "s", "m", "l", "xl"))}
     sc_order = {s: i for i, s in enumerate(("single", "sequence", "concat", "burst"))}
     out.sort(key=lambda d: (d["model_id"], d["device"], d["precision"], d["language"],
@@ -178,15 +193,32 @@ def print_summary(summary: list[dict[str, Any]]) -> None:
     if not summary:
         print("No successful runs.")
         return
+    has_asr = any("wer" in d for d in summary)
+    pct = lambda v: "-" if v is None else f"{100 * v:.1f}"  # noqa: E731
     hdr = (f"{'model':<22} {'dev':<5} {'prec':<5} {'lang':<4} {'scenario':<9} {'bkt':<4} {'n':>3} "
-           f"{'t_gen s':>8} {'audio s':>8} {'RTF':>7} {'E_net J':>9} {'J/s_aud':>8} {'P W':>6}")
+           f"{'t_gen s':>8} {'audio s':>8} {'RTF':>7} {'E_net J':>9} {'J/s_aud':>8} {'P W':>6}"
+           + (f" {'WER %':>6} {'CER %':>6}" if has_asr else ""))
     print(hdr)
     print("-" * len(hdr))
     for d in summary:
         print(f"{d['model_id'][:22]:<22} {d['device']:<5} {d['precision']:<5} {d['language']:<4} "
               f"{d['scenario']:<9} {d['bucket']:<4} {d['n']:>3} {_f(d['t_gen_s'], 3):>8} {_f(d['t_audio_s'], 1):>8} "
-              f"{_f(d['rtf'], 3):>7} {_f(d['energy_net_j']):>9} {_f(d['j_per_audio_s']):>8} {_f(d['p_avg_w'], 1):>6}")
-    print("(medians; E_net and J/s_audio are above the loaded-model idle baseline)")
+              f"{_f(d['rtf'], 3):>7} {_f(d['energy_net_j']):>9} {_f(d['j_per_audio_s']):>8} {_f(d['p_avg_w'], 1):>6}"
+              + (f" {pct(d.get('wer')):>6} {pct(d.get('cer')):>6}" if has_asr else ""))
+    print("(medians; E_net and J/s_audio are above the loaded-model idle baseline"
+          + ("; WER/CER pooled over the group's runs, Whisper round-trip)" if has_asr else ")"))
+
+
+def write_summary(session: Path, asr_enabled: bool) -> list[dict[str, Any]]:
+    """(Re)build summary.json from runs.jsonl (+ asr.jsonl) and print it."""
+    from .evaluate import read_jsonl
+
+    asr = load_asr(session) if asr_enabled or (session / "asr.jsonl").exists() else None
+    summ = summarize(read_jsonl(session / "runs.jsonl"), asr)
+    write_json(session / "summary.json", summ)
+    print()
+    print_summary(summ)
+    return summ
 
 
 # ----------------------------------------------------------------------------------
@@ -266,6 +298,9 @@ def run_experiment(cfg: dict[str, Any], config_path: str | Path | None = None, *
         return 0
     # Cache preflight: before any measurement, so a download question never appears mid-run.
     used_models = [model_cfg[mid] for mid in dict.fromkeys(g[0] for g in groups)]
+    asr_cfg = (cfg.get("evaluation") or {}).get("asr") or {}
+    if asr_cfg.get("enabled"):
+        used_models.append(asr_cache_entry(asr_cfg))
     if dry_run:
         print_status(check_cache(used_models))
         return 0
@@ -319,17 +354,18 @@ def run_experiment(cfg: dict[str, Any], config_path: str | Path | None = None, *
     finally:
         close_meters(meters)
 
-    rows = [json.loads(line) for line in (session / "runs.jsonl").read_text("utf-8").splitlines()
-            if line.strip()] if (session / "runs.jsonl").exists() else []
-    summ = summarize(rows)
-    write_json(session / "summary.json", summ)
-    print()
-    print_summary(summ)
-    asr = (cfg.get("evaluation") or {}).get("asr") or {}
-    if asr.get("enabled"):
-        print("\nASR (WER/CER) evaluation is not implemented yet (planned for Day 4); audio is saved for it.")
+    n_asr_err = 0
+    if asr_cfg.get("enabled"):
+        if proto["save_audio"] == "none":
+            print("\nASR evaluation skipped: protocol.save_audio is 'none'.")
+        else:
+            print()
+            n_asr_err = evaluate_session(session, asr_cfg, corpus, download="never")
+            if n_asr_err:
+                print(f"  {n_asr_err} ASR failure(s); retry with: omnomnom eval {session}")
+    write_summary(session, bool(asr_cfg.get("enabled")))
     print(f"\nResults: {session}" + (f"  ({n_err} failure(s): see runs.jsonl, skipped.jsonl, logs/)" if n_err else ""))
-    return 1 if n_err else 0
+    return 1 if n_err or n_asr_err else 0
 
 
 def _run_group(g: tuple, specs: list[RunSpec], model: dict[str, Any], cfg: dict[str, Any],

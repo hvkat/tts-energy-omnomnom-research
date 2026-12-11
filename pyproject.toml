@@ -17,6 +17,12 @@ dependencies = [
 nvidia = ["nvidia-ml-py>=12.535"]
 # Kokoro-82M adapter. Install PyTorch first (CUDA build from pytorch.org for GPU runs).
 kokoro = ["kokoro>=0.9.4", "numpy"]
+# Whisper WER/CER evaluation (omnomnom eval). PyTorch first, as for kokoro.
+asr = ["transformers>=4.45", "huggingface_hub", "numpy"]
+# Piper (ONNX, CPU). For GPU replace onnxruntime with onnxruntime-gpu.
+piper = ["piper-tts>=1.3", "huggingface_hub", "numpy"]
+# Qwen3-TTS: own venv recommended (qwen-tts pins transformers). PyTorch first.
+qwen3 = ["qwen-tts>=0.1.1", "huggingface_hub", "numpy"]
 dev = ["pytest>=7"]
 
 [project.scripts]

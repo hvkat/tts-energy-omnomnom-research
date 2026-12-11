@@ -57,7 +57,8 @@ class Worker:
             "python": sys.version.split()[0], "executable": sys.executable, "platform": platform.platform(),
             "packages": package_versions(names=(
                 "omnomnom", "torch", "numpy", "kokoro", "misaki", "spacy", "huggingface-hub",
-                "onnxruntime", "onnxruntime-gpu", "nvidia-ml-py", "psutil")),
+                "onnxruntime", "onnxruntime-gpu", "piper-tts", "qwen-tts", "transformers", "accelerate",
+                "nvidia-ml-py", "psutil")),
         }}
 
     def init(self, req: dict[str, Any]) -> dict[str, Any]:
@@ -225,7 +226,8 @@ class Worker:
         return resp
 
 
-def main() -> int:
+def serve(w: Any) -> int:
+    """JSON-lines request loop for any object with ``handle(req) -> resp`` (also used by the ASR worker)."""
     # Keep the protocol channel clean: duplicate the real stdout for responses, then
     # point fd 1 (and sys.stdout) at stderr so library prints/C-level output go to the log.
     proto = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", buffering=1)
@@ -235,7 +237,6 @@ def main() -> int:
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8")
 
-    w = Worker()
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -251,6 +252,10 @@ def main() -> int:
         if req.get("cmd") == "shutdown":
             break
     return 0
+
+
+def main() -> int:
+    return serve(Worker())
 
 
 if __name__ == "__main__":
