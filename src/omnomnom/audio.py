@@ -83,3 +83,24 @@ def concat(parts: list[Any]) -> Any:
     for p in parts:
         out.extend(float(x) for x in p)
     return out
+
+
+def resample(samples: Any, sr_in: int, sr_out: int) -> Any:
+    """Band-limited (FFT) resampling of a mono signal; returns float32 numpy.
+
+    Used to feed ASR models (Whisper wants 16 kHz). The FFT method is exact for a
+    periodic signal; edge effects on speech clips are negligible for transcription.
+    """
+    import numpy as np
+
+    x = np.asarray(_as_floats(samples), dtype="float64")
+    if sr_in == sr_out or x.size == 0:
+        return x.astype("float32")
+    n_out = int(round(x.size * sr_out / sr_in))
+    spec = np.fft.rfft(x)
+    n_bins = n_out // 2 + 1
+    if n_bins <= spec.size:
+        spec = spec[:n_bins]
+    else:
+        spec = np.concatenate([spec, np.zeros(n_bins - spec.size, dtype=spec.dtype)])
+    return (np.fft.irfft(spec, n=n_out) * (n_out / x.size)).astype("float32")
