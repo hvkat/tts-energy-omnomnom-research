@@ -12,7 +12,7 @@ See [PLAN.md](PLAN.md) for the research plan, metrics and MVP scope.
 - **Day 2:** `omnomnom` package: meters (NVML, RAPL, battery, psutil), workload-agnostic profiler, config schema, `info` / `selftest` / `validate` commands, tests.
 - **Day 3 (code done, needs a first run on the laptop):** TTS adapter interface + **Kokoro-82M adapter**, **worker process** (one per model/device, own venv possible), **experiment runner** (`omnomnom run`: matrix, randomised order, idle baselines, cooldown, resume, shards), **prompt corpus v0** (EN, 29 prompts). Tested with a dummy adapter and a stubbed `kokoro`; real Kokoro weights could not be downloaded in the dev container.
 - **Day 4 (code done, needs the laptop):** **Whisper WER/CER evaluation** (`omnomnom eval`, also automatic at the end of `run`), **Piper EN adapter** (ONNX, LJSpeech voice), **Qwen3-TTS 0.6B CustomVoice adapter** (own venv), configs `piper-en.json` and `qwen3-tts-en.json`. Tested here with a tiny random Whisper (real `transformers` 4.57 and 5.x code paths, short and long-form), a tiny fake Piper voice (real `piper-tts` + onnxruntime) and a stubbed `qwen_tts`. Hugging Face is not reachable from the dev container, so no real model has run yet: **the MVP run on the laptop is the next step.**
-- **Day 5 (next):** aggregation, plots, `reports/mvp-results.md`.
+- **Day 5 (code done, needs real data):** **reporting** (`omnomnom report`): medians + IQR per group, J/s_audio and RTF by length bucket, pooled WER/CER, sequence vs. concat, cold start, idle and keep-loaded cost, optional cost/CO2, data-quality checks and auto-generated observations, figures (matplotlib) and `reports/<name>-results.md`; `--export-data` makes a scrubbed, shareable copy of a session (no audio, host name or absolute paths). Tested on synthetic sessions and on a real runner session (dummy adapter). **Next:** MVP run on the laptop, then `omnomnom report` on it (separate PR with the real numbers).
 
 ## Install
 
@@ -30,6 +30,7 @@ pip install -e ".[nvidia,dev]"
 pip install torch --index-url https://download.pytorch.org/whl/cu126
 pip install -e ".[kokoro]"            # after torch, so pip keeps the CUDA build
 pip install -e ".[asr,piper]"         # Whisper WER/CER evaluation; Piper (shares this venv)
+pip install -e ".[report]"            # figures for omnomnom report (matplotlib)
 ```
 
 Qwen3-TTS gets **its own venv** (`qwen-tts` pins `transformers`), which `configs/qwen3-tts-en.json` points to as `.venvs/qwen3`:
@@ -160,6 +161,26 @@ omnomnom run configs/qwen3-tts-en.json
 
 **Adding a model:** write `src/omnomnom/workloads/tts/<name>.py` with a `TTSAdapter` subclass (`check`, `prefetch`, `load`, `synthesize` → `Audio`) and register it in `workloads/tts/__init__.py` (or use `"adapter": "package.module:Class"` in the config). Models with conflicting dependencies get their own `venv` in the config; install `omnomnom` there too (`pip install -e .`).
 
+## Reporting
+
+```bash
+omnomnom report results/mvp-kokoro-en                       # every session below the folder -> reports/mvp-<timestamp>/
+omnomnom report results/mvp-kokoro-en/<session> results/piper-en/<session> --name mvp   # combine sessions
+omnomnom report results/mvp-kokoro-en --name mvp --export-data   # also copy scrubbed light files into <report>/data/
+omnomnom report reports/mvp-<timestamp>/data --notes reports/mvp-notes.md   # regenerate from the committed copy + your text
+```
+
+Each call writes a new folder `reports/<name>-<YYYYMMDD-HHMMSS>/`, so earlier reports are never overwritten (`--flat` writes straight into `--out` instead). Put `--export-data` last, or give it a folder (`--export-data DIR`), so it does not take a session path as its value.
+
+| Output | Content |
+|--------|---------|
+| `<report>/<name>-results.md` | the report: headline J/s_audio and RTF per setup × bucket (median [q1–q3]), WER/CER, auto-generated observations, all groups, sequence vs. concat, cold start, idle and keep-loaded power, thermal, cost/CO2 (if `derived` is set in the config), hardware, **data quality** warnings, caveats |
+| `<report>/<name>-summary.csv` | one row per group (machine, model, device, precision, language, scenario, bucket): `n`, errors, median / q1 / q3 of every metric, pooled WER/CER |
+| `<report>/<name>-runs.csv` | one row per run, raw values (no nested measurement) |
+| `<report>/figures/<name>-*.png` | J/s_audio and RTF by bucket (log scale, one panel per device, one colour per model), energy vs. audio length, energy split GPU/CPU/DRAM, WER, temperature over the session |
+
+The report is regenerated from data, so do not edit it; put your interpretation in a Markdown file and pass `--notes` (included under *Interpretation*). **1 J/s_audio = 1 Wh per hour of speech** (J/s = W). Sessions from different machines are kept apart (a `machine` key from OS, CPU and GPU in the manifest). `--export-data` copies only `manifest`, `runs`, `asr`, `loads`, `skipped`, idle and worker files into `<report>/data/<session>/` (or `DIR/<session>/`), removes the host name and shortens absolute paths (which contain the user name) to their file name; audio, traces and logs stay local. See [reports/README.md](reports/README.md).
+
 ## Using the profiler in Python
 
 ```python
@@ -186,11 +207,17 @@ src/omnomnom/
   runner/      plan.py (matrix, run ids, order, shards)  client.py (worker pipe)  run.py (protocol, rows, summary)
   runner/cache.py  (pre-run check of local model files, download policy)
   runner/evaluate.py  (WER/CER of a session: omnomnom eval)
+  reporting/   load.py aggregate.py (medians, IQR, views) plots.py markdown.py export.py  (omnomnom report)
   worker.py    (JSON-lines worker process: loads one adapter, measures each call)
   models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
   config.py env.py results.py prompts.py audio.py synthetic.py cli.py
 configs/mvp.json  configs/piper-en.json  configs/qwen3-tts-en.json
 prompts/v0.jsonl   (EN corpus, see prompts/README.md)
+reports/   (generated reports, figures, curated data; see reports/README.md)
 tests/
 ```
+
+## License and citation
+
+Code: [MIT](LICENSE). Prompt corpus v0: CC0-1.0 (see `prompts/README.md`). Reports and data in `reports/`: CC-BY-4.0 (see `reports/README.md`). Model weights and voices keep their own licences (see PLAN.md §5.2). To cite this work, use [CITATION.cff](CITATION.cff) ("Cite this repository" on GitHub).

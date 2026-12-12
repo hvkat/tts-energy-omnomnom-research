@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this software or its results, please cite it as below."
+title: "tts-energy-omnomnom-research: energy consumption of local open-weight TTS models"
+abstract: >-
+  Measurement tool (omnomnom) and study of the energy use, speed and
+  intelligibility of local open-source / open-weight text-to-speech models
+  on consumer hardware (GPU and CPU), reported per second of generated audio.
+type: software
+authors:
+  - alias: hvkat
+    # Add your name and ORCID when you publish, e.g.:
+    # given-names: ...
+    # family-names: ...
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+repository-code: "https://github.com/hvkat/tts-energy-omnomnom-research"
+license: MIT
+version: 0.1.0
+keywords:
+  - text-to-speech
+  - energy efficiency
+  - green AI
+  - benchmarking
+  - NVML
+  - RAPL

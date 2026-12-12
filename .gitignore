@@ -9,4 +9,5 @@ dist/
 
 # Measurement output. Raw results stay local; summaries go to reports/.
 results/
+reports/
 *.wav
