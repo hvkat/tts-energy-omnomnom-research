@@ -57,3 +57,13 @@ def test_always_policy_and_no_tty(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     assert not cache.ensure_cached(models, "ask")  # no terminal -> do not download silently
     assert cache.ensure_cached(models, "always") and weights.exists()
+
+
+def test_print_status_shows_cached_commit_to_pin(capsys):
+    h = "0123456789abcdef0123456789abcdef01234567"
+    items = [{"name": "a", "cached": True, "path": f"/hf/models--x--y/snapshots/{h}/config.json"},
+             {"name": "b", "cached": True, "path": f"C:\\hf\\models--x--y\\snapshots\\{h}"},
+             {"name": "spacy", "cached": True, "path": None}]
+    assert cache.snapshot_revisions(items) == [h]
+    cache.print_status({"m": {"items": items, "error": None}})
+    assert f'"revision": "{h}"' in capsys.readouterr().out

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from . import SCHEMA_VERSION, __version__
+from ._exe import exe
 from .meters.base import Meter
 
 
@@ -42,7 +43,7 @@ def cpu_name() -> str | None:
 
 def _run(cmd: list[str], cwd: str | None = None) -> str | None:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10, cwd=cwd)
+        r = subprocess.run([exe(cmd[0]), *cmd[1:]], capture_output=True, text=True, timeout=10, cwd=cwd)
         return r.stdout.strip() if r.returncode == 0 else None
     except Exception:
         return None

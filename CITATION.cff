@@ -8,10 +8,6 @@ abstract: >-
 type: software
 authors:
   - alias: hvkat
-    # Add your name and ORCID when you publish, e.g.:
-    # given-names: ...
-    # family-names: ...
-    # orcid: "https://orcid.org/0000-0000-0000-0000"
 repository-code: "https://github.com/hvkat/tts-energy-omnomnom-research"
 license: MIT
 version: 0.1.0

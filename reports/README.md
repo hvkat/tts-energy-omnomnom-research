@@ -20,14 +20,14 @@ reports/
 ```bash
 # 1. on the measurement machine
 omnomnom run configs/mvp.json
-# 2. copy the light files (no audio/traces/logs; host name and absolute paths removed) and build the report
+# 2. copy the light files (no audio/traces/logs; host/user names and absolute paths removed) and build the report
 omnomnom report results/mvp-kokoro-en --name mvp --export-data
-# 3. check reports/mvp-<timestamp>/data/*/manifest.json for anything you do not want public, then commit reports/
+# 3. skim reports/mvp-<timestamp>/ (data/*/manifest.json, *-results.md) for anything you do not want public, then commit reports/
 # 4. later: regenerate from the committed copy (same numbers, anyone can reproduce it)
 omnomnom report reports/mvp-<timestamp>/data --name mvp --notes reports/mvp-notes.md
 ```
 
-`--export-data` removes the host name and cuts absolute paths down to their file name. It keeps the CPU and GPU models, OS version, driver and package versions, because those are needed to interpret the numbers. Raw `results/` stays git-ignored.
+`--export-data` removes the host name, the user name and the home folder, and cuts absolute paths down to their file name, also inside error messages and tracebacks (the report and CSVs get the same treatment). It keeps the CPU and GPU models, OS version, driver and package versions, because those are needed to interpret the numbers. Raw `results/` stays git-ignored.
 
 ## License
 

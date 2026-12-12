@@ -13,6 +13,7 @@ Measured model loads always read local files only.
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Any, Callable
 
@@ -55,6 +56,13 @@ def _mb(items: list[dict[str, Any]]) -> str:
     return f"~{known:,.0f} MB" if known >= 1 else ("<1 MB" if any(sizes) else "size unknown")
 
 
+def snapshot_revisions(items: list[dict[str, Any]]) -> list[str]:
+    """Hugging Face commit hashes of cached files (from ``.../snapshots/<hash>/...`` paths)."""
+    revs = {m.group(1) for i in items if i.get("path")
+            for m in [re.search(r"snapshots[\\/]+([0-9a-f]{40})", str(i["path"]))] if m}
+    return sorted(revs)
+
+
 def print_status(status: dict[str, dict[str, Any]]) -> None:
     print("Model cache:")
     for mid, st in status.items():
@@ -66,6 +74,9 @@ def print_status(status: dict[str, dict[str, Any]]) -> None:
             print(f"  [ok]  {mid}: nothing to download")
         elif not miss:
             print(f"  [ok]  {mid}: all {len(st['items'])} item(s) cached, loads offline")
+            revs = snapshot_revisions(st["items"])
+            if len(revs) == 1:
+                print(f'          cached commit: {revs[0]}  (pin it: "revision": "{revs[0]}" in params)')
         else:
             print(f"  [--]  {mid}: {len(miss)} of {len(st['items'])} item(s) NOT cached, {_mb(miss)} to download:")
             for i in miss:
