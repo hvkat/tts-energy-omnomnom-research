@@ -3,16 +3,14 @@
 
 # tts-energy-omnomnom-research
 
-Research on the energy consumption of local open-source / open-weight TTS models (laptop RTX 3060, Intel i5 11th gen).
+Research on the energy consumption of local open-source / open-weight TTS models.
 
 See [PLAN.md](PLAN.md) for the research plan, metrics and MVP scope.
 
 ## Status
 
-- **Day 2:** `omnomnom` package: meters (NVML, RAPL, battery, psutil), workload-agnostic profiler, config schema, `info` / `selftest` / `validate` commands, tests.
-- **Day 3 (code done, needs a first run on the laptop):** TTS adapter interface + **Kokoro-82M adapter**, **worker process** (one per model/device, own venv possible), **experiment runner** (`omnomnom run`: matrix, randomised order, idle baselines, cooldown, resume, shards), **prompt corpus v0** (EN, 29 prompts). Tested with a dummy adapter and a stubbed `kokoro`; real Kokoro weights could not be downloaded in the dev container.
-- **Day 4 (code done, needs the laptop):** **Whisper WER/CER evaluation** (`omnomnom eval`, also automatic at the end of `run`), **Piper EN adapter** (ONNX, LJSpeech voice), **Qwen3-TTS 0.6B CustomVoice adapter** (own venv), configs `piper-en.json` and `qwen3-tts-en.json`. Tested here with a tiny random Whisper (real `transformers` 4.57 and 5.x code paths, short and long-form), a tiny fake Piper voice (real `piper-tts` + onnxruntime) and a stubbed `qwen_tts`. Hugging Face is not reachable from the dev container, so no real model has run yet: **the MVP run on the laptop is the next step.**
-- **Day 5 (code done, needs real data):** **reporting** (`omnomnom report`): medians + IQR per group, J/s_audio and RTF by length bucket, pooled WER/CER, sequence vs. concat, cold start, idle and keep-loaded cost, optional cost/CO2, data-quality checks and auto-generated observations, figures (matplotlib) and `reports/<name>-results.md`; `--export-data` makes a scrubbed, shareable copy of a session (no audio, host name or absolute paths). Tested on synthetic sessions and on a real runner session (dummy adapter). **Next:** MVP run on the laptop, then `omnomnom report` on it (separate PR with the real numbers).
+- **Done:** PLAN.md days 2-5 code.
+- **Next:** MVP run on the laptop, then `omnomnom report` on it.
 
 ## Install
 
