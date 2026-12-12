@@ -1,4 +1,4 @@
-"""Curated, shareable copy of a session: ``omnomnom report <session> --export-data reports/data``.
+"""Curated, shareable copy of a session: ``omnomnom report <session> --export-data``.
 
 Copies only the light files the report needs (no audio, traces or logs) and
 scrubs personal details: the host name is removed and absolute paths (which

@@ -133,12 +133,22 @@ def test_cli_report_on_a_real_runner_session(tmp_path, capsys):
     assert main(["run", str(cfg)]) == 0
     (session,) = (tmp_path / "out").iterdir()
     rc = main(["report", str(tmp_path / "out"), "--out", str(tmp_path / "rep"), "--name", "e2e", "--no-plots",
-               "--export-data", str(tmp_path / "rep" / "data")])
+               "--export-data"])
     assert rc == 0
-    md = (tmp_path / "rep" / "e2e-results.md").read_text("utf-8")
+    (run_dir,) = (tmp_path / "rep").iterdir()  # each report gets its own <name>-<timestamp>/ folder
+    assert run_dir.name.startswith("e2e-")
+    md = (run_dir / "e2e-results.md").read_text("utf-8")
     assert "dummy · CPU" in md and "## Data quality" in md
-    assert (tmp_path / "rep" / "data" / session.name / "runs.jsonl").exists()
+    assert (run_dir / "data" / session.name / "runs.jsonl").exists()
     assert "e2e-summary.csv" in capsys.readouterr().out
+    # a second report never overwrites the first; --flat writes into --out itself
+    assert main(["report", str(run_dir / "data"), "--out", str(tmp_path / "rep"), "--name", "e2e",
+                 "--no-plots"]) == 0
+    assert len(list((tmp_path / "rep").iterdir())) == 2
+    assert main(["report", str(run_dir / "data"), "--out", str(tmp_path / "flat"), "--name", "e2e",
+                 "--no-plots", "--flat", "--export-data", str(tmp_path / "flat" / "d")]) == 0
+    assert (tmp_path / "flat" / "e2e-results.md").exists()
+    assert (tmp_path / "flat" / "d" / session.name / "runs.jsonl").exists()
 
 
 def test_cli_report_no_sessions(tmp_path):

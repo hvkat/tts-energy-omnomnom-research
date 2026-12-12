@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from . import __version__, synthetic
@@ -363,6 +364,15 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 1 if n_err else 0
 
 
+def _new_report_dir(base: Path, name: str) -> Path:
+    """``<base>/<name>-<YYYYMMDD-HHMMSS>``, made unique if run twice in the same second."""
+    stem = f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+    out, i = base / stem, 2
+    while out.exists():
+        out, i = base / f"{stem}-{i}", i + 1
+    return out
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     """Aggregate session(s) into CSV tables, figures and a Markdown report."""
     from .reporting import export_session, make_report
@@ -377,12 +387,15 @@ def cmd_report(args: argparse.Namespace) -> int:
         print(f"No session (folder with runs.jsonl) in {', '.join(args.sessions)}")
         return 1
     print(f"{len(found)} session(s): " + ", ".join(str(p) for p in found))
+    out_dir = Path(args.out) if args.flat else _new_report_dir(Path(args.out), args.name)
+    print(f"Report folder: {out_dir}")
     sources: list = list(found)
-    if args.export_data:
-        sources = [export_session(p, args.export_data) for p in found]
-        print(f"Exported light, scrubbed copies (no audio/traces/logs) to {args.export_data}: "
+    if args.export_data is not None:
+        data_dir = Path(args.export_data) if args.export_data else out_dir / "data"
+        sources = [export_session(p, data_dir) for p in found]
+        print(f"Exported light, scrubbed copies (no audio/traces/logs) to {data_dir}: "
               + ", ".join(p.name for p in sources))
-    written = make_report(sources, out_dir=args.out, name=args.name, title=args.title, notes=args.notes,
+    written = make_report(sources, out_dir=out_dir, name=args.name, title=args.title, notes=args.notes,
                           plots=not args.no_plots)
     for k, p in written.items():
         print(f"  {k:<22} {p}")
@@ -468,14 +481,18 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("report", help="aggregate session(s) into CSV tables, figures and a Markdown report")
     s.add_argument("sessions", nargs="+",
                    help="session folder(s), or folders to search for sessions (e.g. results/mvp-kokoro-en)")
-    s.add_argument("--out", default="reports", help="output folder (default: reports)")
+    s.add_argument("--out", default="reports",
+                   help="base folder; each report goes to <out>/<name>-<YYYYMMDD-HHMMSS>/ (default: reports)")
+    s.add_argument("--flat", action="store_true",
+                   help="write straight into --out instead of a new timestamped subfolder")
     s.add_argument("--name", default="mvp", help="file prefix: <name>-results.md, <name>-summary.csv, ...")
     s.add_argument("--title", help="report title (default: '<NAME> results')")
     s.add_argument("--notes", help="Markdown file with your interpretation, included verbatim")
     s.add_argument("--no-plots", action="store_true", help="skip figures")
-    s.add_argument("--export-data", metavar="DIR",
+    s.add_argument("--export-data", metavar="DIR", nargs="?", const="",
                    help="first copy the sessions' light files (scrubbed: no host name, no absolute paths, "
-                        "no audio/traces/logs) to DIR/<session>, and report from that copy")
+                        "no audio/traces/logs) to DIR/<session> (default DIR: data/ in the report folder), "
+                        "and report from that copy")
     s.set_defaults(func=cmd_report)
     return p
 

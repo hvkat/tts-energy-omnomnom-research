@@ -164,20 +164,22 @@ omnomnom run configs/qwen3-tts-en.json
 ## Reporting
 
 ```bash
-omnomnom report results/mvp-kokoro-en                       # every session below the folder -> reports/mvp-*
+omnomnom report results/mvp-kokoro-en                       # every session below the folder -> reports/mvp-<timestamp>/
 omnomnom report results/mvp-kokoro-en/<session> results/piper-en/<session> --name mvp   # combine sessions
-omnomnom report results/mvp-kokoro-en --export-data reports/data   # also copy scrubbed light files to commit
-omnomnom report reports/data --notes reports/mvp-notes.md   # regenerate from the committed copy + your text
+omnomnom report results/mvp-kokoro-en --name mvp --export-data   # also copy scrubbed light files into <report>/data/
+omnomnom report reports/mvp-<timestamp>/data --notes reports/mvp-notes.md   # regenerate from the committed copy + your text
 ```
+
+Each call writes a new folder `reports/<name>-<YYYYMMDD-HHMMSS>/`, so earlier reports are never overwritten (`--flat` writes straight into `--out` instead). Put `--export-data` last, or give it a folder (`--export-data DIR`), so it does not take a session path as its value.
 
 | Output | Content |
 |--------|---------|
-| `reports/<name>-results.md` | the report: headline J/s_audio and RTF per setup × bucket (median [q1–q3]), WER/CER, auto-generated observations, all groups, sequence vs. concat, cold start, idle and keep-loaded power, thermal, cost/CO2 (if `derived` is set in the config), hardware, **data quality** warnings, caveats |
-| `reports/<name>-summary.csv` | one row per group (machine, model, device, precision, language, scenario, bucket): `n`, errors, median / q1 / q3 of every metric, pooled WER/CER |
-| `reports/<name>-runs.csv` | one row per run, raw values (no nested measurement) |
-| `reports/figures/<name>-*.png` | J/s_audio and RTF by bucket (log scale, one panel per device, one colour per model), energy vs. audio length, energy split GPU/CPU/DRAM, WER, temperature over the session |
+| `<report>/<name>-results.md` | the report: headline J/s_audio and RTF per setup × bucket (median [q1–q3]), WER/CER, auto-generated observations, all groups, sequence vs. concat, cold start, idle and keep-loaded power, thermal, cost/CO2 (if `derived` is set in the config), hardware, **data quality** warnings, caveats |
+| `<report>/<name>-summary.csv` | one row per group (machine, model, device, precision, language, scenario, bucket): `n`, errors, median / q1 / q3 of every metric, pooled WER/CER |
+| `<report>/<name>-runs.csv` | one row per run, raw values (no nested measurement) |
+| `<report>/figures/<name>-*.png` | J/s_audio and RTF by bucket (log scale, one panel per device, one colour per model), energy vs. audio length, energy split GPU/CPU/DRAM, WER, temperature over the session |
 
-The report is regenerated from data, so do not edit it; put your interpretation in a Markdown file and pass `--notes` (included under *Interpretation*). **1 J/s_audio = 1 Wh per hour of speech** (J/s = W). Sessions from different machines are kept apart (a `machine` key from OS, CPU and GPU in the manifest). `--export-data DIR` copies only `manifest`, `runs`, `asr`, `loads`, `skipped`, idle and worker files into `DIR/<session>/`, removes the host name and shortens absolute paths (which contain the user name) to their file name; audio, traces and logs stay local. See [reports/README.md](reports/README.md).
+The report is regenerated from data, so do not edit it; put your interpretation in a Markdown file and pass `--notes` (included under *Interpretation*). **1 J/s_audio = 1 Wh per hour of speech** (J/s = W). Sessions from different machines are kept apart (a `machine` key from OS, CPU and GPU in the manifest). `--export-data` copies only `manifest`, `runs`, `asr`, `loads`, `skipped`, idle and worker files into `<report>/data/<session>/` (or `DIR/<session>/`), removes the host name and shortens absolute paths (which contain the user name) to their file name; audio, traces and logs stay local. See [reports/README.md](reports/README.md).
 
 ## Using the profiler in Python
 

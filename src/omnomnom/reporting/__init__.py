@@ -1,6 +1,6 @@
 """Aggregation, figures and the Markdown report: ``omnomnom report <session>...``.
 
-Outputs (``--out reports --name mvp``)::
+Outputs in ``out_dir`` (the CLI uses ``reports/<name>-<YYYYMMDD-HHMMSS>/``)::
 
     reports/mvp-results.md          the report (regenerated, do not edit by hand)
     reports/mvp-summary.csv         one row per group: median, q1, q3 of every metric
