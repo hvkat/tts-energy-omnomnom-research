@@ -18,6 +18,10 @@ See [PLAN.md](PLAN.md) for the research plan, metrics and MVP scope.
 
 Python 3.10–3.12 required; 3.12 recommended. Kokoro (Day 3) does not support Python 3.13+: kokoro ≥ 0.8.1 declares `Requires-Python <3.13`, and on 3.13 pip falls back to an old kokoro or fails building spaCy.
 
+**PyTorch 2.6 or newer** (`pyproject.toml` requires it). Older PyTorch can run code hidden in a model file even when it is loaded with `weights_only=True` ([CVE-2025-32434](https://nvd.nist.gov/vuln/detail/CVE-2025-32434)). Check with `python -c "import torch; print(torch.__version__)"`. Tested with 2.14.1.
+
+**Pinned versions.** `constraints/main.txt` (main venv) and `constraints/qwen3.txt` (Qwen3 venv) list exact versions of every package, tested together (Python 3.12, torch 2.14.1). Pass them with `-c` as below, so a new release upstream (or a hijacked one) does not change what you run. Leave `-c` out only to try newer versions; how to regenerate the files is written at their top.
+
 **Windows (PowerShell):**
 
 ```powershell
@@ -25,36 +29,44 @@ git clone https://github.com/hvkat/tts-energy-omnomnom-research.git
 cd tts-energy-omnomnom-research
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-pip install -e ".[nvidia,dev]"
+pip install -c constraints/main.txt -e ".[nvidia,dev]"
 # GPU load for the selftest and Kokoro on CUDA. Pick the CUDA 12.x command from pytorch.org, e.g.:
-pip install torch --index-url https://download.pytorch.org/whl/cu126
-pip install -e ".[kokoro]"            # after torch, so pip keeps the CUDA build
-pip install -e ".[asr,piper]"         # Whisper WER/CER evaluation; Piper (shares this venv)
-pip install -e ".[report]"            # figures for omnomnom report (matplotlib)
+pip install -c constraints/main.txt torch --index-url https://download.pytorch.org/whl/cu126
+pip install -c constraints/main.txt -e ".[kokoro]"      # after torch, so pip keeps the CUDA build
+pip install -c constraints/main.txt -e ".[asr,piper]"   # Whisper WER/CER evaluation; Piper (shares this venv)
+pip install -c constraints/main.txt -e ".[report]"      # figures for omnomnom report (matplotlib)
 ```
 
 Qwen3-TTS gets **its own venv** (`qwen-tts` pins `transformers`), which `configs/qwen3-tts-en.json` points to as `.venvs/qwen3`:
 
 ```powershell
 py -3.12 -m venv .venvs\qwen3
-.venvs\qwen3\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
-.venvs\qwen3\Scripts\python -m pip install -e ".[qwen3,nvidia]"
+.venvs\qwen3\Scripts\python -m pip install -c constraints/qwen3.txt torch --index-url https://download.pytorch.org/whl/cu126
+.venvs\qwen3\Scripts\python -m pip install -c constraints/qwen3.txt -e ".[qwen3,nvidia]"
 ```
 
 **Linux:**
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[nvidia,dev]"
-pip install torch --index-url https://download.pytorch.org/whl/cu126
-pip install -e ".[kokoro]"
-pip install -e ".[asr,piper]"
+pip install -c constraints/main.txt -e ".[nvidia,dev]"
+pip install -c constraints/main.txt torch --index-url https://download.pytorch.org/whl/cu126
+pip install -c constraints/main.txt -e ".[kokoro]"
+pip install -c constraints/main.txt -e ".[asr,piper,report]"
 python3 -m venv .venvs/qwen3           # Qwen3-TTS: own venv
-.venvs/qwen3/bin/pip install torch --index-url https://download.pytorch.org/whl/cu126
-.venvs/qwen3/bin/pip install -e ".[qwen3,nvidia]"
-# CPU energy (RAPL) is root-only since kernel 5.10; allow reading until next reboot:
+.venvs/qwen3/bin/pip install -c constraints/qwen3.txt torch --index-url https://download.pytorch.org/whl/cu126
+.venvs/qwen3/bin/pip install -c constraints/qwen3.txt -e ".[qwen3,nvidia]"
+# CPU energy (RAPL) is root-only since kernel 5.10. Read the warning below first, then, only for the measurement:
 sudo chmod o+r /sys/class/powercap/intel-rapl:*/energy_uj /sys/class/powercap/intel-rapl:*:*/energy_uj
+# ...measure..., then close it again (a reboot also does):
+sudo chmod o-r /sys/class/powercap/intel-rapl:*/energy_uj /sys/class/powercap/intel-rapl:*:*/energy_uj
 ```
+
+> [!WARNING]
+> **RAPL and security (Linux).** Linux made the CPU energy counters root-only on purpose: any program that can read them often enough can work out secrets the CPU is processing, such as encryption keys ("PLATYPUS", [CVE-2020-8694](https://nvd.nist.gov/vuln/detail/CVE-2020-8694)). `chmod o+r` gives that ability to **every program and user on the machine** until you undo it or reboot. On your own single-user laptop, for the length of a measurement session, the risk is small. Do not do it on a shared machine or a server, and do not make it permanent (udev rule, startup script). Without it, omnomnom still runs; it only skips the RAPL meter and says why (`omnomnom info`).
+
+> [!IMPORTANT]
+> **Only run configs you trust.** A config is code: `"venv"` names the Python program each worker starts (any executable path works), and `output_dir`, `model_dir` and the prompt corpus are file paths that are written to or read. Read a config from someone else before you run it, as you would a script.
 
 ## Use
 
@@ -106,7 +118,9 @@ omnomnom cache configs/mvp.json --download   # download what is missing (Kokoro:
 
 `omnomnom run` checks every model *before* the first measurement and, if something is missing, lists it with sizes. `--download ask` (default) asks once; without a terminal it stops instead. `--download never` fails fast (demos, offline); `--download always` downloads without asking.
 
-Weights from a folder instead of the cache: set `"params": {"model_dir": "D:/models/kokoro", ...}` with `config.json`, `kokoro-v1_0.pth` and `voices/<voice>.pt` inside. `omnomnom cache ... --download` fills that folder if it is empty. For Kokoro English the spaCy package `en_core_web_sm` must also be installed; offline, install it from its wheel. Pin a Hugging Face revision with `"revision": "<commit>"`.
+Weights from a folder instead of the cache: set `"params": {"model_dir": "D:/models/kokoro", ...}` with `config.json`, `kokoro-v1_0.pth` and `voices/<voice>.pt` inside. `omnomnom cache ... --download` fills that folder if it is empty. For Kokoro English the spaCy package `en_core_web_sm` must also be installed; offline, install it from its wheel.
+
+**Pin the model version** with `"revision": "<commit>"` in the model's `params` (and in `evaluation.asr` for Whisper). Without it, a later `--download` takes whatever the model's Hugging Face repository holds that day. Once a model is cached, `omnomnom cache <config>` prints its exact commit (`cached commit: …  (pin it: "revision": "…")`), and `omnomnom models` lists the cached commits of every model, including Whisper.
 
 What happens per **group** (model × device × precision): a worker process starts (`python -m omnomnom.worker`, in the model's `venv` if set), the model is loaded (measured: cold-start time and energy), `warmup_runs` throw-away generations run, then an **idle baseline with the model loaded** (`group_idle_s`). Then all runs of the group in seeded random order, each after a cooldown. Before and after everything there is a session idle baseline with no model loaded (`idle_baseline_s`).
 
@@ -179,7 +193,7 @@ Each call writes a new folder `reports/<name>-<YYYYMMDD-HHMMSS>/`, so earlier re
 | `<report>/<name>-runs.csv` | one row per run, raw values (no nested measurement) |
 | `<report>/figures/<name>-*.png` | J/s_audio and RTF by bucket (log scale, one panel per device, one colour per model), energy vs. audio length, energy split GPU/CPU/DRAM, WER, temperature over the session |
 
-The report is regenerated from data, so do not edit it; put your interpretation in a Markdown file and pass `--notes` (included under *Interpretation*). **1 J/s_audio = 1 Wh per hour of speech** (J/s = W). Sessions from different machines are kept apart (a `machine` key from OS, CPU and GPU in the manifest). `--export-data` copies only `manifest`, `runs`, `asr`, `loads`, `skipped`, idle and worker files into `<report>/data/<session>/` (or `DIR/<session>/`), removes the host name and shortens absolute paths (which contain the user name) to their file name; audio, traces and logs stay local. See [reports/README.md](reports/README.md).
+The report is regenerated from data, so do not edit it; put your interpretation in a Markdown file and pass `--notes` (included under *Interpretation*). **1 J/s_audio = 1 Wh per hour of speech** (J/s = W). Sessions from different machines are kept apart (a `machine` key from OS, CPU and GPU in the manifest). `--export-data` copies only `manifest`, `runs`, `asr`, `loads`, `skipped`, idle and worker files into `<report>/data/<session>/` (or `DIR/<session>/`), removes the host name, the user name and the home folder, and shortens absolute paths (which contain the user name) to their file name, also inside error messages and tracebacks; audio, traces and logs stay local. The same scrubbing is applied to `<name>-results.md` and the CSVs. Still skim the exported files once before you publish them. See [reports/README.md](reports/README.md).
 
 ## Using the profiler in Python
 
@@ -211,8 +225,9 @@ src/omnomnom/
   worker.py    (JSON-lines worker process: loads one adapter, measures each call)
   models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
-  config.py env.py results.py prompts.py audio.py synthetic.py cli.py
+  config.py env.py results.py prompts.py audio.py synthetic.py cli.py _exe.py
 configs/mvp.json  configs/piper-en.json  configs/qwen3-tts-en.json
+constraints/main.txt  constraints/qwen3.txt   (pinned package versions, pip install -c)
 prompts/v0.jsonl   (EN corpus, see prompts/README.md)
 reports/   (generated reports, figures, curated data; see reports/README.md)
 tests/
@@ -220,4 +235,8 @@ tests/
 
 ## License and citation
 
-Code: [MIT](LICENSE). Prompt corpus v0: CC0-1.0 (see `prompts/README.md`). Reports and data in `reports/`: CC-BY-4.0 (see `reports/README.md`). Model weights and voices keep their own licences (see PLAN.md §5.2). To cite this work, use [CITATION.cff](CITATION.cff) ("Cite this repository" on GitHub).
+Code: [MIT](LICENSE). Prompt corpus v0: CC0-1.0 (see `prompts/README.md`). Reports and data in `reports/`: CC-BY-4.0 (see `reports/README.md`). Model weights and voices keep their own licences (see PLAN.md §5.2).
+
+Optional dependencies under other licences: `piper-tts` (Piper) and the espeak-ng phonemizer used by Kokoro's G2P (`phonemizer-fork`, `espeakng-loader`) are **GPL-3.0**. This repository does not include or distribute them, so its own code stays MIT; whoever *distributes* a bundle that contains them (an installer, a Docker image, a packaged app) must follow the GPL for that bundle. Qwen3-TTS (`qwen-tts`) and Kokoro (`kokoro`, `misaki`) are Apache-2.0.
+
+To cite this work, use [CITATION.cff](CITATION.cff) ("Cite this repository" on GitHub).

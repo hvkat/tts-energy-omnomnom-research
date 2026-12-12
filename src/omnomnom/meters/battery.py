@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .._exe import exe
 from .base import Availability, Meter
 
 DEFAULT_ROOT = "/sys/class/power_supply"
@@ -100,7 +101,7 @@ class BatteryMeter(Meter):
     # -- windows -------------------------------------------------------------------
     def _windows_query(self) -> list[dict[str, Any]]:
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_CMD],
+            [exe("powershell"), "-NoProfile", "-NonInteractive", "-Command", _PS_CMD],
             capture_output=True, text=True, timeout=10,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )

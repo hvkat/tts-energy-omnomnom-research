@@ -121,6 +121,16 @@ def test_export_scrubs_personal_details(tmp_path):
     assert man["host"]["hostname"] == "<redacted>" and man["python"]["executable"] == "…/python"
     assert scrub({"p": "C:\\Users\\me\\x.json", "rel": "audio/a.wav", "t": "plain text"}) == \
         {"p": "…/x.json", "rel": "audio/a.wav", "t": "plain text"}
+    # paths and names inside longer texts (error messages, tracebacks) are scrubbed too
+    ident = {"homes": ["C:\\Users\\Jane Doe", "C:\\\\Users\\\\Jane Doe"], "names": ["DESKTOP-K4T", "jdoe"]}
+    msg = {"reason": "venv 'C:\\\\Users\\\\Jane Doe\\\\p\\\\.venvs\\\\q': no Python interpreter found",
+           "error": 'Traceback:\n  File "/home/jdoe/.venv/lib/x.py", line 3\nOSError: /opt/m/k.pth missing',
+           "note": "ran on DESKTOP-K4T; 2.1 J/s_audio, see https://huggingface.co/hexgrad/Kokoro-82M",
+           "home": "C:\\Users\\Jane Doe"}
+    out = json.dumps(scrub(msg, ident), ensure_ascii=False)
+    assert "Jane" not in out and "jdoe" not in out and "DESKTOP-K4T" not in out and "/opt/m" not in out
+    assert "J/s_audio" in out and "https://huggingface.co/hexgrad/Kokoro-82M" in out
+    assert "…/x.py" in out and "…/k.pth" in out
     # the copy reports the same as the original
     a = agg.summarize(load_sessions([s]))
     b = agg.summarize(load_sessions([dest]))
