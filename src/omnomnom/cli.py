@@ -1,4 +1,4 @@
-"""Command line: ``omnomnom info | selftest | validate | models | cache | run | eval``."""
+"""Command line: ``omnomnom info | selftest | validate | models | cache | run | eval | report``."""
 
 from __future__ import annotations
 
@@ -363,6 +363,32 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 1 if n_err else 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    """Aggregate session(s) into CSV tables, figures and a Markdown report."""
+    from .reporting import export_session, make_report
+    from .reporting.load import find_sessions
+
+    try:
+        found = find_sessions(args.sessions)
+    except FileNotFoundError as e:
+        print(e)
+        return 1
+    if not found:
+        print(f"No session (folder with runs.jsonl) in {', '.join(args.sessions)}")
+        return 1
+    print(f"{len(found)} session(s): " + ", ".join(str(p) for p in found))
+    sources: list = list(found)
+    if args.export_data:
+        sources = [export_session(p, args.export_data) for p in found]
+        print(f"Exported light, scrubbed copies (no audio/traces/logs) to {args.export_data}: "
+              + ", ".join(p.name for p in sources))
+    written = make_report(sources, out_dir=args.out, name=args.name, title=args.title, notes=args.notes,
+                          plots=not args.no_plots)
+    for k, p in written.items():
+        print(f"  {k:<22} {p}")
+    return 0
+
+
 def cmd_models(args: argparse.Namespace) -> int:
     from .models_list import list_models
 
@@ -438,6 +464,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--download", choices=cache.POLICIES, default="ask",
                    help="ASR model missing locally: ask (default), never, always")
     s.set_defaults(func=cmd_eval)
+
+    s = sub.add_parser("report", help="aggregate session(s) into CSV tables, figures and a Markdown report")
+    s.add_argument("sessions", nargs="+",
+                   help="session folder(s), or folders to search for sessions (e.g. results/mvp-kokoro-en)")
+    s.add_argument("--out", default="reports", help="output folder (default: reports)")
+    s.add_argument("--name", default="mvp", help="file prefix: <name>-results.md, <name>-summary.csv, ...")
+    s.add_argument("--title", help="report title (default: '<NAME> results')")
+    s.add_argument("--notes", help="Markdown file with your interpretation, included verbatim")
+    s.add_argument("--no-plots", action="store_true", help="skip figures")
+    s.add_argument("--export-data", metavar="DIR",
+                   help="first copy the sessions' light files (scrubbed: no host name, no absolute paths, "
+                        "no audio/traces/logs) to DIR/<session>, and report from that copy")
+    s.set_defaults(func=cmd_report)
     return p
 
 
