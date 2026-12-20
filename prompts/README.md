@@ -17,3 +17,14 @@
 - **No digits, abbreviations or symbols** on purpose: WER then measures the TTS, not text normalisation (that can be a separate, later bucket).
 - The `sequence` scenario needs ≥ 10 `s` prompts (`configs/mvp.json`: 10 S prompts as 10 calls vs. the same text as one call).
 - Multilingual corpora (JA, ZH, PL from FLORES-200, CC-BY-SA) and XL texts come in phase 2.
+
+## holiday-v0 (`holiday-v0.jsonl`, English only, short)
+
+Christmas / New Year themed, short texts only. Same rules as v0 (original, CC0-1.0, no digits/abbreviations/symbols).
+
+| Bucket | n | chars | Represents |
+|--------|---|-------|------------|
+| xs | 10 | 9–19 | greeting, notification |
+| s | 12 | 81–95 | assistant reply, wish, short narrative |
+
+Used by `configs/holiday-kokoro-en.json` and `configs/holiday-piper-en.json` (12 `s` prompts, enough for the `sequence` scenario).
