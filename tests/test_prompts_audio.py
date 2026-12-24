@@ -20,6 +20,18 @@ def test_corpus_v0():
     assert not any(ch.isdigit() for r in rows for ch in r["text"])
 
 
+def test_corpus_v0_fr_is_parallel_to_en():
+    en, fr = load_corpus(V0), load_corpus(ROOT / "prompts" / "v0-fr.jsonl")
+    assert size_warnings(fr) == []
+    assert [r["id"].replace("fr-", "en-", 1) for r in fr] == [r["id"] for r in en]
+    assert {r["lang"] for r in fr} == {"fr"}
+    text = " ".join(r["text"] for r in fr).lower()
+    assert not any(ch.isdigit() for ch in text)
+    # Whisper writes larger numbers as digits, which its non-English normalizer does not undo
+    words = set(text.replace("'", " ").replace(".", " ").replace(",", " ").split())
+    assert not words & {"dix", "onze", "douze", "quinze", "vingt", "trente", "quarante", "cinquante", "cent"}
+
+
 def test_select():
     rows = load_corpus(V0)
     assert [r["id"] for r in select(rows, ["en"], ["l"])] == ["en-l-01", "en-l-02", "en-l-03"]

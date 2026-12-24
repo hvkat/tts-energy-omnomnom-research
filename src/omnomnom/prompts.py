@@ -14,6 +14,10 @@ REQUIRED = ("id", "lang", "bucket", "text", "source")
 BUCKETS = ("xs", "s", "m", "l", "xl")
 #: Intended size of each bucket in characters (EN reference). Outside = warning.
 BUCKET_CHARS = {"xs": (1, 30), "s": (60, 120), "m": (400, 600), "l": (1800, 2200), "xl": (10_000, None)}
+#: Same content, other length: ranges for translated corpora (languages not listed use the EN ones).
+BUCKET_CHARS_LANG = {
+    "fr": {"s": (60, 145), "m": (400, 700), "l": (1800, 2500)},
+}
 
 
 class CorpusError(ValueError):
@@ -72,9 +76,9 @@ def load_corpus(path: str | Path) -> list[dict[str, Any]]:
 def size_warnings(rows: list[dict[str, Any]]) -> list[str]:
     out = []
     for r in rows:
-        lo, hi = BUCKET_CHARS[r["bucket"]]
+        lo, hi = BUCKET_CHARS_LANG.get(r["lang"], {}).get(r["bucket"], BUCKET_CHARS[r["bucket"]])
         if r["chars"] < lo or (hi is not None and r["chars"] > hi):
-            out.append(f"{r['id']}: {r['chars']} chars is outside the {r['bucket']} range {lo}-{hi}")
+            out.append(f"{r['id']}: {r['chars']} chars is outside the {r['lang']} {r['bucket']} range {lo}-{hi}")
     return out
 
 

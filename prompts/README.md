@@ -18,6 +18,21 @@
 - The `sequence` scenario needs ≥ 10 `s` prompts (`configs/mvp.json`: 10 S prompts as 10 calls vs. the same text as one call).
 - Multilingual corpora (JA, ZH, PL from FLORES-200, CC-BY-SA) and XL texts come in phase 2.
 
+## v0-fr (`v0-fr.jsonl`, French)
+
+Translation of v0, prompt by prompt: `fr-s-03` is `en-s-03` in French. Same bucket counts, original wording, CC0-1.0 (`source: translation-of-v0`).
+
+| Bucket | n | chars |
+|--------|---|-------|
+| xs | 10 | 8–24 |
+| s | 12 | 64–123 |
+| m | 4 | 486–626 |
+| l | 3 | 2130–2302 |
+
+- **About 10–15 % longer than English** at the same content, so French has its own size ranges (`BUCKET_CHARS_LANG` in `prompts.py`).
+- **No larger numbers or clock times.** Whisper tends to write "quinze" as "15", and its non-English normalizer does not undo that, which would count as TTS errors. Where v0 has them, the French wording differs slightly ("fifteen minutes" → "un petit quart d'heure").
+- **Not yet checked by a fluent speaker.** Energy and speed hardly depend on that; treat WER as preliminary until someone has read the texts.
+
 ## holiday-v0 (`holiday-v0.jsonl`, English only, short)
 
 Christmas / New Year themed, short texts only. Same rules as v0 (original, CC0-1.0, no digits/abbreviations/symbols).

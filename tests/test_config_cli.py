@@ -27,6 +27,21 @@ def test_piper_gpu_config_differs_only_in_device_and_venv(cpu):
     assert a == b
 
 
+@pytest.mark.parametrize("en,fr", [("mvp", "kokoro-fr"), ("piper-en", "piper-fr"),
+                                   ("piper-gpu-en", "piper-gpu-fr"), ("qwen3-tts-en", "qwen3-tts-fr")])
+def test_fr_config_same_protocol_as_en(en, fr):
+    a, b = (load_config(ROOT / "configs" / f"{n}.json") for n in (en, fr))
+    for key in ("protocol", "meters", "scenarios", "evaluation"):
+        assert a[key] == b[key]
+    assert b["experiment"]["name"] == fr and b["experiment"]["output_dir"] == f"results/{fr}"
+    assert b["experiment"]["seed"] == a["experiment"]["seed"]
+    ma, mb = a["models"][0], b["models"][0]
+    assert all(ma[k] == mb[k] for k in ("adapter", "venv", "devices", "precisions"))
+    voice = mb["params"].get("voice") or mb["params"]["speaker"].lower()
+    assert mb["id"].endswith(voice) and mb["languages"] == ["fr"]
+    assert b["prompts"] == {**a["prompts"], "corpus": "prompts/v0-fr.jsonl", "languages": ["fr"]}
+
+
 def test_invalid_config(tmp_path):
     cfg = json.loads((ROOT / "configs" / "mvp.json").read_text())
     cfg["meters"] = ["nvml", "wattmeter"]

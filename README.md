@@ -194,6 +194,15 @@ omnomnom cache configs/qwen3-tts-en.json --download    # ~2.5 GB + Whisper
 omnomnom run configs/qwen3-tts-en.json
 ```
 
+### Languages
+
+| Language | Prompts | Configs |
+|----------|---------|---------|
+| English | `prompts/v0.jsonl` | `mvp`, `piper-en`, `piper-gpu-en`, `qwen3-tts-en` |
+| French | `prompts/v0-fr.jsonl` (parallel to v0) | `kokoro-fr`, `piper-fr`, `piper-gpu-fr`, `qwen3-tts-fr` |
+
+French needs no extra packages: `omnomnom cache configs/kokoro-fr.json --download`, then `omnomnom run configs/kokoro-fr.json`. Kokoro and Piper use voices built on the same speaker's recordings (SIWIS, CC-BY 4.0: credit it if you publish audio). Qwen3-TTS has no French preset speaker, so it uses the English-native `Ryan`. Compare languages by J per audio second, not per character. Why these languages: PLAN.md §7.1.
+
 **Adding a model:** write `src/omnomnom/workloads/tts/<name>.py` with a `TTSAdapter` subclass (`check`, `prefetch`, `load`, `synthesize` → `Audio`) and register it in `workloads/tts/__init__.py` (or use `"adapter": "package.module:Class"` in the config). Models with conflicting dependencies get their own `venv` in the config; install `omnomnom` there too (`pip install -e .`).
 
 ## Reporting
@@ -247,16 +256,16 @@ src/omnomnom/
   models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
   config.py env.py results.py prompts.py audio.py synthetic.py cli.py _exe.py
-configs/mvp.json  configs/piper-en.json  configs/piper-gpu-en.json  configs/qwen3-tts-en.json  configs/holiday-*.json
+configs/mvp.json  configs/piper-en.json  configs/piper-gpu-en.json  configs/qwen3-tts-en.json  configs/holiday-*.json  configs/*-fr.json
 constraints/main.txt  constraints/qwen3.txt  constraints/piper-gpu.txt   (pinned package versions, pip install -c)
-prompts/v0.jsonl   (EN corpus, see prompts/README.md)
+prompts/v0.jsonl  prompts/v0-fr.jsonl   (EN and FR corpus, see prompts/README.md)
 reports/   (generated reports, figures, curated data; see reports/README.md)
 tests/
 ```
 
 ## License and citation
 
-Code: [MIT](LICENSE). Prompt corpus v0: CC0-1.0 (see `prompts/README.md`). Reports and data in `reports/`: CC-BY-4.0 (see `reports/README.md`). Model weights and voices keep their own licences (see PLAN.md §5.2).
+Code: [MIT](LICENSE). Prompt corpora: CC0-1.0 (see `prompts/README.md`). Reports and data in `reports/`: CC-BY-4.0 (see `reports/README.md`). Model weights and voices keep their own licences (see PLAN.md §5.2).
 
 Optional dependencies under other licences: `piper-tts` (Piper) and the espeak-ng phonemizer used by Kokoro's G2P (`phonemizer-fork`, `espeakng-loader`) are **GPL-3.0**. This repository does not include or distribute them, so its own code stays MIT; whoever *distributes* a bundle that contains them (an installer, a Docker image, a packaged app) must follow the GPL for that bundle. Qwen3-TTS (`qwen-tts`) and Kokoro (`kokoro`, `misaki`) are Apache-2.0.
 
