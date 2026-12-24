@@ -23,7 +23,7 @@ Long-term, the measurement part should become a **standalone, reusable Python en
 | RQ1 | How much energy does a model use per second of generated audio (J/s_audio)? | MVP |
 | RQ2 | How do energy and latency scale with input length? Is there a fixed per-call overhead? | MVP |
 | RQ3 | GPU vs CPU: which is more energy-efficient, and is there a break-even point? | MVP (if time) |
-| RQ4 | Does language affect energy and quality? | phase 2 (MVP is EN only) |
+| RQ4 | Does language affect energy and quality? | phase 2 (MVP is EN only): FR, then JA, see §7.1 |
 | RQ5 | Many short prompts vs. one concatenated prompt: how big is the overhead? | MVP (if time) |
 | RQ6 | Energy vs. quality trade-off (intelligibility via ASR, naturalness) | WER/CER in MVP |
 | RQ7 | Precision (fp32 → int4): energy saved vs. quality lost | phase 2 |
@@ -218,9 +218,44 @@ Not every model supports every precision. The adapter declares what it supports,
 
 **Structure scenarios:** `single` (one prompt), `sequence` (N short prompts with the same total text as a long one), `burst` (many XS, e.g. 50 notifications).
 
-**Languages:** MVP: **EN only**. Phase 2: JA, ZH, PL, then e.g. DE/ES/FR and a lower-resource language.
+**Languages:** MVP: **EN only**. Phase 2 starts with **French, then Japanese** (why: §7.1); later candidates: ES, IT, PT, ZH, PL, DE and a lower-resource language.
 **Source:** parallel text (FLORES-200, CC-BY-SA) for equivalent content across languages; public-domain books (Project Gutenberg; Wolne Lektury for PL later) for L/XL.
 **Format:** `prompts/*.jsonl` with `id, lang, bucket, text, chars, words, source`, versioned in git.
+
+### 7.1 Second and third language: French and Japanese (decided 2026-12-24)
+
+**Constraint:** RQ4 needs the *same models* in every language, otherwise a language effect cannot be told apart from a model effect. Kokoro, Piper and Qwen3-TTS share six languages besides English: ES, FR, IT, PT, JA, ZH.
+
+| | French | Japanese |
+|---|---|---|
+| Role | close to English: small step, isolates the voice/model | far from English: other script, no word spaces, mora-based rhythm, pitch accent |
+| Kokoro voice | `ff_siwis` (its only FR voice, grade B-) | `jf_alpha` (grade C+, its best JA voice) |
+| Piper voice | `fr_FR-siwis-medium` (CC-BY 4.0) | `ja_JP-kokoro-medium` (CC0; "Kokoro Speech Dataset", unrelated to the Kokoro model) |
+| Qwen3-TTS speaker | `Ryan` (English-native; there is no French preset) | `Ono_Anna` (Japanese-native) |
+| Main quality metric | WER | CER on *readings* (kana) |
+| New dependencies | none | Japanese text front end (below) |
+
+**Why French second:**
+- Kokoro `ff_siwis` and Piper `siwis` are both built on the **same speaker's recordings** (SIWIS, CC-BY 4.0). Speaker and recording conditions are largely controlled, so differences between the two come more from the models. No other shared language is known to offer this.
+- Cheapest extension: Latin script, words separated by spaces, espeak-ng phonemes in both small models. Only a corpus and configs are needed, so it also tests the multilingual path before a harder language.
+
+**Why Japanese third:**
+- Greatest contrast to English among the shared languages, so it is the stronger test of RQ4: if energy per *audio second* stays the same even here, language hardly matters for cost.
+- Different front end (morphological analysis instead of rules or a small dictionary), always on the CPU: may show up in the energy of short prompts.
+- Qwen3-TTS has a native Japanese preset, and Piper has a CC0 voice.
+
+**Why not the others (for now):** ZH: the Piper voice checked (`huayan`) has an unknown licence, and Kokoro's ZH voices are graded D. ES, IT, PT: good candidates with CC0 Piper voices, but close to French in what they would teach us, without the shared-speaker control. PL, DE: not supported by all three models (PL: Piper only; DE: Piper and Qwen3-TTS), so only possible as side experiments.
+
+**Corpus:** translations of corpus v0 (`<lang>-<bucket>-<nn>` matches `en-<bucket>-<nn>`), so content is parallel and stays CC0; FLORES-200 can be added later. Compare languages by **J per audio second**, not per character. Written without a native speaker: **a fluent speaker must check texts and a few recordings** before quality results are published.
+
+**Risks found while preparing (tested 2026-12-24):**
+- *Numbers (FR):* Whisper tends to write number words as digits ("quinze" -> "15"), and its non-English normalizer does not undo that. The French texts avoid larger numbers and clock times.
+- *Truncation (JA):* Kokoro splits non-English text only at ASCII `.!?` and cuts every chunk at 510 phonemes. Japanese ends sentences with `。`, so text above ~170 characters is silently cut. The adapter must split it first.
+- *Spelling (JA):* the same word can be written in kanji, kana or digits, so plain CER counts correct speech as errors. Compare readings instead (OpenJTalk).
+- *Dependency clash (JA):* `misaki[ja]` wants `pyopenjtalk` (no Windows wheel), Piper wants `pyopenjtalk-plus`; both install the same module. `pyopenjtalk-plus` works for both.
+- *Bucket sizes:* character ranges are for English; French needs slightly larger, Japanese about half the characters.
+
+**Order:** one branch per language, French first. English-only MVP results come before multilingual measurements.
 
 ## 8. Tool architecture (designed to grow into a profiler)
 
@@ -330,6 +365,7 @@ TTS models often have **conflicting dependencies**, so each model gets its own v
 - [x] Qwen3-TTS MVP setup: 0.6B **CustomVoice**, preset speaker `Ryan`, bf16 on CUDA, own venv (decided 2026-12-10).
 - [x] ASR for WER/CER: Whisper `large-v3-turbo` via `transformers`, Whisper's English normalizer, greedy decoding; runs after the measurements (`omnomnom eval`).
 - [ ] Does Qwen3-TTS 0.6B fit and run in 6 GB VRAM on Windows? (community reports: 4–6 GB)
+- [ ] Fluent speakers to check the French and Japanese prompts and a few recordings (§7.1).
 - [ ] Electricity price and grid CO₂ factor sources for the derived metrics.
 
 ## Appendix: license sources (checked 2026-12-07)
