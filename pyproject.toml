@@ -22,7 +22,7 @@ nvidia = ["nvidia-ml-py>=12.535"]
 kokoro = ["kokoro>=0.9.4", "torch>=2.6", "numpy"]
 # Whisper WER/CER evaluation (omnomnom eval). PyTorch first, as for kokoro.
 asr = ["transformers>=4.45", "torch>=2.6", "huggingface_hub", "numpy"]
-# Piper (ONNX, CPU). For GPU replace onnxruntime with onnxruntime-gpu.
+# Piper (ONNX, CPU). For GPU replace onnxruntime with onnxruntime-gpu in an own venv (README, "Piper on GPU").
 piper = ["piper-tts>=1.3", "huggingface_hub", "numpy"]
 # Qwen3-TTS: own venv recommended (qwen-tts pins transformers). PyTorch first.
 qwen3 = ["qwen-tts>=0.1.1", "torch>=2.6", "huggingface_hub", "numpy"]

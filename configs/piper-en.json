@@ -2,7 +2,7 @@
   "schema_version": "0.1",
   "experiment": {
     "name": "piper-en",
-    "description": "Piper EN (VITS/ONNX, public-domain LJSpeech voice): tiny CPU baseline. Same protocol and prompts as mvp.json. For GPU add \"cuda\" to devices and install onnxruntime-gpu instead of onnxruntime.",
+    "description": "Piper EN (VITS/ONNX, public-domain LJSpeech voice): tiny CPU baseline. Same protocol and prompts as mvp.json. GPU: piper-gpu-en.json.",
     "output_dir": "results/piper-en",
     "seed": 1234
   },

@@ -15,6 +15,18 @@ def test_mvp_config_valid_and_defaults():
     assert cfg["protocol"]["cooldown"]["timeout_s"] == 300
 
 
+@pytest.mark.parametrize("cpu", ["piper-en", "holiday-piper-en"])
+def test_piper_gpu_config_differs_only_in_device_and_venv(cpu):
+    a = load_config(ROOT / "configs" / f"{cpu}.json")
+    b = load_config(ROOT / "configs" / f"{cpu.replace('piper', 'piper-gpu')}.json")
+    assert b["models"][0].pop("devices") == ["cuda"] and a["models"][0].pop("devices") == ["cpu"]
+    assert b["models"][0].pop("venv") == ".venvs/piper-gpu" and a["models"][0].pop("venv") is None
+    assert a["experiment"].pop("name") != b["experiment"].pop("name")
+    for cfg in (a, b):
+        cfg["experiment"].pop("description"), cfg["experiment"].pop("output_dir")
+    assert a == b
+
+
 def test_invalid_config(tmp_path):
     cfg = json.loads((ROOT / "configs" / "mvp.json").read_text())
     cfg["meters"] = ["nvml", "wattmeter"]

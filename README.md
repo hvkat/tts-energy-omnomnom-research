@@ -66,6 +66,28 @@ sudo chmod o-r /sys/class/powercap/intel-rapl:*/energy_uj /sys/class/powercap/in
 > [!IMPORTANT]
 > **Only run configs you trust.** A config is code: `"venv"` names the Python program each worker starts (any executable path works), and `output_dir`, `model_dir` and the prompt corpus are file paths that are written to or read. Read a config from someone else before you run it, as you would a script.
 
+### Piper on GPU (optional)
+
+Piper on CUDA needs its own venv: `piper-tts` always installs the CPU package `onnxruntime`, which shares a folder with `onnxruntime-gpu`, so the CPU one has to be removed *before* the GPU one goes in. Python 3.11 or 3.12, more than 1 GB of downloads. The pinned `onnxruntime-gpu` 1.32 uses CUDA 13 (NVIDIA driver 580 or newer; `omnomnom info` shows yours). The CUDA libraries come from pip, so neither the CUDA toolkit nor PyTorch is needed. `pip` may warn that `piper-tts` requires `onnxruntime`; that is expected.
+
+```powershell
+# Windows
+py -3.12 -m venv .venvs\piper-gpu
+.venvs\piper-gpu\Scripts\python -m pip install -c constraints/piper-gpu.txt -e ".[piper,nvidia]"
+.venvs\piper-gpu\Scripts\python -m pip uninstall -y onnxruntime
+.venvs\piper-gpu\Scripts\python -m pip install -c constraints/piper-gpu.txt "onnxruntime-gpu[cuda,cudnn]"
+```
+
+```bash
+# Linux
+python3.12 -m venv .venvs/piper-gpu
+.venvs/piper-gpu/bin/python -m pip install -c constraints/piper-gpu.txt -e ".[piper,nvidia]"
+.venvs/piper-gpu/bin/python -m pip uninstall -y onnxruntime
+.venvs/piper-gpu/bin/python -m pip install -c constraints/piper-gpu.txt "onnxruntime-gpu[cuda,cudnn]"
+```
+
+Run it from the main venv, like the others: `omnomnom run configs/piper-gpu-en.json` (or `configs/holiday-piper-gpu-en.json`). If CUDA cannot start, the group is skipped or fails with the reason; it never falls back to the CPU silently.
+
 ## Use
 
 ```bash
@@ -141,7 +163,7 @@ Net energy is relative to the *loaded-model* idle baseline, so it is the margina
 
 ### Intelligibility: WER / CER (Whisper round-trip)
 
-With `"evaluation": {"asr": {"enabled": true, ...}}` (all three configs), `omnomnom run` transcribes every saved WAV with Whisper **after** all measurements and the end idle baseline, so ASR never overlaps a measured run and its energy is never counted. The ASR runs in its own worker process (`evaluation.asr.venv`, default: the current interpreter, which needs `torch` + `transformers`: `pip install -e ".[asr]"`).
+With `"evaluation": {"asr": {"enabled": true, ...}}` (all configs), `omnomnom run` transcribes every saved WAV with Whisper **after** all measurements and the end idle baseline, so ASR never overlaps a measured run and its energy is never counted. The ASR runs in its own worker process (`evaluation.asr.venv`, default: the current interpreter, which needs `torch` + `transformers`: `pip install -e ".[asr]"`).
 
 - Model `large-v3-turbo` → `openai/whisper-large-v3-turbo` (~1.6 GB), fp16 on CUDA, greedy decoding (deterministic). It is part of the cache preflight: `omnomnom cache` / `run` list it with the TTS models, nothing is downloaded mid-run.
 - Reference = the prompt text(s) the run spoke (`sequence`/`burst`: all prompts joined), rebuilt from the corpus and checked against the run's character count, so an edited corpus is detected instead of scored.
@@ -161,12 +183,13 @@ Audio of tiny prompts (XS, ~1 s) is hard for any ASR, so expect noisy WER there;
 | Adapter | Config | Notes |
 |---------|--------|-------|
 | `kokoro` | `configs/mvp.json` | Kokoro-82M, voice `af_heart`, CPU + CUDA, fp32 |
-| `piper` | `configs/piper-en.json` | Piper, voice `en_US-ljspeech-medium` (LJSpeech: public domain; other voices have their own licences), CPU (CUDA needs `onnxruntime-gpu`). Params: `voice`, `model_dir` (folder with `<voice>.onnx` + `.onnx.json`), `speaker_id`, `length_scale`, `noise_scale`, `noise_w_scale`, `cpu_threads` |
+| `piper` | `configs/piper-en.json` | Piper, voice `en_US-ljspeech-medium` (LJSpeech: public domain; other voices have their own licences), CPU. CUDA: `configs/piper-gpu-en.json` in its own venv (see *Piper on GPU*); `peak_vram_mb` stays empty there. Params: `voice`, `model_dir` (folder with `<voice>.onnx` + `.onnx.json`), `speaker_id`, `length_scale`, `noise_scale`, `noise_w_scale`, `cpu_threads` |
 | `qwen3_tts` | `configs/qwen3-tts-en.json` | Qwen3-TTS-12Hz-0.6B-**CustomVoice**, speaker `Ryan`, bf16 on CUDA (fp32 also possible; fp16 CUDA only). Own venv. Sampling is seeded. Params: `repo_id`, `speaker`, `model_dir`, `attn_implementation`, `do_sample`, `max_new_tokens`, `generate_kwargs`. Base (voice cloning) checkpoints are phase 2 |
 
 ```bash
 omnomnom cache configs/piper-en.json --download        # ~63 MB voice + Whisper
 omnomnom run configs/piper-en.json
+omnomnom run configs/piper-gpu-en.json                  # same on CUDA, own venv
 omnomnom cache configs/qwen3-tts-en.json --download    # ~2.5 GB + Whisper
 omnomnom run configs/qwen3-tts-en.json
 ```
@@ -224,8 +247,8 @@ src/omnomnom/
   models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
   config.py env.py results.py prompts.py audio.py synthetic.py cli.py _exe.py
-configs/mvp.json  configs/piper-en.json  configs/qwen3-tts-en.json
-constraints/main.txt  constraints/qwen3.txt   (pinned package versions, pip install -c)
+configs/mvp.json  configs/piper-en.json  configs/piper-gpu-en.json  configs/qwen3-tts-en.json  configs/holiday-*.json
+constraints/main.txt  constraints/qwen3.txt  constraints/piper-gpu.txt   (pinned package versions, pip install -c)
 prompts/v0.jsonl   (EN corpus, see prompts/README.md)
 reports/   (generated reports, figures, curated data; see reports/README.md)
 tests/

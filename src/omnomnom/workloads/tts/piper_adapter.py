@@ -1,8 +1,9 @@
 """Piper (OHF-Voice/piper1-gpl, VITS exported to ONNX) via the ``piper-tts`` package (>= 1.3).
 
 Install in the worker environment: ``pip install -e ".[piper]"``. CPU by default;
-``cuda`` needs ``onnxruntime-gpu`` instead of ``onnxruntime`` (Piper then uses
-onnxruntime's CUDAExecutionProvider). No PyTorch involved.
+``cuda`` needs ``onnxruntime-gpu`` *instead of* ``onnxruntime`` (both install into the
+same folder, and piper-tts always pulls in the CPU one), so give it its own venv:
+see README, "Piper on GPU". No PyTorch involved.
 
 Params (all optional):
     voice          "en_US-ljspeech-medium"   <lang>_<REGION>-<name>-<quality>; LJSpeech is public domain
@@ -20,7 +21,10 @@ MODEL_CARD next to the voice in rhasspy/piper-voices). LJSpeech voices are publi
 domain; others (e.g. ryan: CC BY-NC-SA) are not.
 
 What is measured: ``synthesize`` = espeak-ng phonemization (CPU, bundled with the
-wheel) + the ONNX model, one chunk per sentence (``n_chunks``). Piper voices
+wheel) + the ONNX model, one chunk per sentence (``n_chunks``). On ``cuda`` only
+the ONNX model moves to the GPU, and each call returns finished audio in RAM, so no
+extra device sync is needed. ``peak_vram_mb`` is null (that number comes from PyTorch);
+the NVML telemetry ``gpu0.vram_used_mb`` has the whole GPU's memory use. Piper voices
 are not deterministic per se (VITS noise); the seed is set via numpy, which is
 what onnxruntime's random ops do *not* use, so expect small run-to-run variation
 in the audio, not in the cost.
@@ -49,6 +53,24 @@ def piper_module():
     except ImportError:
         import piper as mod
     return mod
+
+
+def cuda_missing_reason(providers: list[str]) -> str:
+    """Why onnxruntime offers no CUDA, with the fix for the usual case (CPU package on top of the GPU one)."""
+    import importlib.metadata as md
+
+    have = []
+    for pkg in ("onnxruntime", "onnxruntime-gpu"):
+        try:
+            md.version(pkg)
+            have.append(pkg)
+        except md.PackageNotFoundError:
+            pass
+    fix = ("both onnxruntime and onnxruntime-gpu are installed and overwrite each other: uninstall both, "
+           "then install only onnxruntime-gpu" if len(have) == 2 else
+           "replace onnxruntime with onnxruntime-gpu in a separate venv")
+    return (f"device 'cuda' needs onnxruntime-gpu (CUDAExecutionProvider not available; providers: {providers}); "
+            f"{fix} (README, \"Piper on GPU\")")
 
 
 def voice_parts(voice: str) -> dict[str, str]:
@@ -96,8 +118,7 @@ class PiperAdapter(TTSAdapter):
         except ImportError as e:
             return f"piper-tts is not installed in the worker environment ({e}); pip install -e \".[piper]\""
         if device == "cuda" and "CUDAExecutionProvider" not in onnxruntime.get_available_providers():
-            return ("device 'cuda' needs onnxruntime-gpu (CUDAExecutionProvider not available; providers: "
-                    f"{onnxruntime.get_available_providers()})")
+            return cuda_missing_reason(onnxruntime.get_available_providers())
         return None
 
     def _local_files(self, s: dict[str, Any]) -> dict[str, str]:
@@ -164,7 +185,11 @@ class PiperAdapter(TTSAdapter):
             PiperConfig = importlib.import_module(f"{mod.__name__}.config").PiperConfig
             opts = onnxruntime.SessionOptions()
             opts.intra_op_num_threads = int(s["cpu_threads"])
-            providers = (["CUDAExecutionProvider"] if device == "cuda" else []) + ["CPUExecutionProvider"]
+            providers: list[Any] = ["CPUExecutionProvider"]
+            if device == "cuda":  # same as PiperVoice.load(use_cuda=True), so cpu_threads changes nothing else
+                if hasattr(onnxruntime, "preload_dlls"):
+                    onnxruntime.preload_dlls()
+                providers.insert(0, ("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC"}))
             with open(self._files["config"], encoding="utf-8") as f:
                 cfg = PiperConfig.from_dict(json.load(f))
             self.voice = PiperVoice(config=cfg, session=onnxruntime.InferenceSession(
@@ -174,7 +199,8 @@ class PiperAdapter(TTSAdapter):
                                          use_cuda=device == "cuda")
         if device == "cuda" and "CUDAExecutionProvider" not in self.voice.session.get_providers():
             raise RuntimeError(f"onnxruntime did not enable CUDA (session providers: "
-                               f"{self.voice.session.get_providers()}); see the worker log")
+                               f"{self.voice.session.get_providers()}). Usual causes: NVIDIA driver too old for "
+                               "this onnxruntime-gpu, or CUDA/cuDNN libraries missing; see the worker log")
         self.sample_rate = int(self.voice.config.sample_rate)
         self.syn_config = SynthesisConfig(speaker_id=s["speaker_id"], length_scale=s["length_scale"],
                                           noise_scale=s["noise_scale"], noise_w_scale=s["noise_w_scale"])

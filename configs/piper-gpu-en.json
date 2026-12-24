@@ -1,0 +1,34 @@
+{
+  "schema_version": "0.1",
+  "experiment": {
+    "name": "piper-gpu-en",
+    "description": "Piper EN on CUDA. Identical to piper-en.json except for the device and the venv (onnxruntime-gpu, see README, Piper on GPU). Same model id, so omnomnom report puts CPU and GPU sessions side by side.",
+    "output_dir": "results/piper-gpu-en",
+    "seed": 1234
+  },
+  "protocol": {
+    "repetitions": 5, "warmup_runs": 3, "idle_baseline_s": 60, "group_idle_s": 30,
+    "cooldown": { "mode": "time", "seconds": 3, "max_gpu_temp_c": null },
+    "randomize_order": true, "sampling_hz": 20,
+    "min_measured_s": 1.0, "save_traces": true, "save_audio": "all"
+  },
+  "meters": ["nvml", "rapl", "psutil"],
+  "models": [
+    {
+      "id": "piper-en_US-ljspeech-medium",
+      "adapter": "piper",
+      "venv": ".venvs/piper-gpu",
+      "params": { "voice": "en_US-ljspeech-medium" },
+      "devices": ["cuda"],
+      "precisions": ["fp32"],
+      "languages": ["en"]
+    }
+  ],
+  "prompts": { "corpus": "prompts/v0.jsonl", "languages": ["en"], "buckets": ["xs", "s", "m", "l"], "per_bucket": 5 },
+  "scenarios": [
+    { "type": "single" },
+    { "type": "sequence", "bucket": "s", "n": 10 }
+  ],
+  "evaluation": { "asr": { "enabled": true, "model": "large-v3-turbo", "device": "cuda" } },
+  "derived": { "electricity_price_pln_per_kwh": null, "grid_kgco2e_per_kwh": null }
+}

@@ -85,6 +85,60 @@ def test_piper_model_dir_offline(real_piper, tmp_path, threads):
         a.synthesize("Dzień dobry.", "pl")
 
 
+def test_piper_cuda_unavailable_names_the_fix(monkeypatch):
+    """CPU onnxruntime: unsupported with a reason; both packages installed: say that they clash."""
+    import importlib.metadata as md
+
+    from omnomnom.workloads.tts import piper_adapter
+
+    ort = types.ModuleType("onnxruntime")
+    ort.get_available_providers = lambda: ["CPUExecutionProvider"]
+    monkeypatch.setitem(sys.modules, "onnxruntime", ort)
+    monkeypatch.setattr(piper_adapter, "piper_module", lambda: None)
+    installed = {"onnxruntime"}
+
+    def version(name):
+        if name not in installed:
+            raise md.PackageNotFoundError(name)
+        return "1.0"
+
+    monkeypatch.setattr(md, "version", version)
+    a = get_adapter_class("piper")()
+    assert "separate venv" in a.check("cuda", "fp32", ["en"])
+    installed.add("onnxruntime-gpu")
+    assert "overwrite each other" in a.check("cuda", "fp32", ["en"])
+    ort.get_available_providers = lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    assert a.check("cuda", "fp32", ["en"]) is None
+
+
+@pytest.mark.parametrize("cuda_works", [True, False])
+def test_piper_cuda_with_cpu_threads(real_piper, monkeypatch, tmp_path, cuda_works):
+    """cpu_threads must not change the CUDA setup, and a silent CPU fallback is an error."""
+    import onnxruntime
+
+    seen = {}
+
+    class Session:
+        def __init__(self, path, sess_options=None, providers=None):
+            seen.update(providers=providers, threads=sess_options.intra_op_num_threads)
+
+        def get_providers(self):
+            return (["CUDAExecutionProvider"] if cuda_works else []) + ["CPUExecutionProvider"]
+
+    monkeypatch.setattr(onnxruntime, "InferenceSession", Session)
+    monkeypatch.setattr(onnxruntime, "preload_dlls", lambda: seen.update(preloaded=True), raising=False)
+    params = {"voice": VOICE, "model_dir": str(_tiny_voice(tmp_path)), "cpu_threads": 2}
+    a = get_adapter_class("piper")()
+    if cuda_works:
+        a.load("cuda", "fp32", params)
+    else:
+        with pytest.raises(RuntimeError, match="did not enable CUDA"):
+            a.load("cuda", "fp32", params)
+    assert seen["preloaded"] and seen["threads"] == 2
+    assert seen["providers"] == [("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC"}),
+                                 "CPUExecutionProvider"]
+
+
 def test_piper_missing_and_download(monkeypatch, tmp_path):
     """HF cache path and the never-download-unless-allowed rule (hub stubbed)."""
     hub = types.ModuleType("huggingface_hub")
