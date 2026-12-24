@@ -14,6 +14,12 @@ REQUIRED = ("id", "lang", "bucket", "text", "source")
 BUCKETS = ("xs", "s", "m", "l", "xl")
 #: Intended size of each bucket in characters (EN reference). Outside = warning.
 BUCKET_CHARS = {"xs": (1, 30), "s": (60, 120), "m": (400, 600), "l": (1800, 2200), "xl": (10_000, None)}
+#: Same content, other length: ranges for translated corpora (languages not listed use the EN ones).
+BUCKET_CHARS_LANG = {
+    "ja": {"xs": (1, 15), "s": (20, 60), "m": (170, 300), "l": (750, 1150)},
+}
+#: written without spaces between sentences
+NO_SPACE_LANGUAGES = {"ja", "zh"}
 
 
 class CorpusError(ValueError):
@@ -69,12 +75,17 @@ def load_corpus(path: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
+def join_texts(texts: list[str], lang: str | None) -> str:
+    """Several prompts as one text (``concat`` scenario, ASR reference)."""
+    return ("" if lang in NO_SPACE_LANGUAGES else " ").join(texts)
+
+
 def size_warnings(rows: list[dict[str, Any]]) -> list[str]:
     out = []
     for r in rows:
-        lo, hi = BUCKET_CHARS[r["bucket"]]
+        lo, hi = BUCKET_CHARS_LANG.get(r["lang"], {}).get(r["bucket"], BUCKET_CHARS[r["bucket"]])
         if r["chars"] < lo or (hi is not None and r["chars"] > hi):
-            out.append(f"{r['id']}: {r['chars']} chars is outside the {r['bucket']} range {lo}-{hi}")
+            out.append(f"{r['id']}: {r['chars']} chars is outside the {r['lang']} {r['bucket']} range {lo}-{hi}")
     return out
 
 

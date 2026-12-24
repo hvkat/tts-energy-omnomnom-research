@@ -152,6 +152,10 @@ class WhisperASR:
         return p.batch_decode(ids, skip_special_tokens=True)[0].strip()
 
     def normalize(self, text: str, language: str | None) -> str:
+        if language == "ja":  # compare pronunciations: kanji, kana and digits spell the same speech
+            from ..japanese import reading
+
+            return reading(text)
         tok = self.processor.tokenizer
         if (language or "en") == "en":
             out = tok.normalize(text)  # EnglishTextNormalizer (+ the model's spelling map)
@@ -164,7 +168,7 @@ class WhisperASR:
         m = re.search(r"snapshots[\\/]+([0-9a-f]{40})", self.folder or "")
         d["model_revision"] = m.group(1) if m else None
         d["folder"] = self.folder
-        d["normalizer"] = "whisper EnglishTextNormalizer (en) / BasicTextNormalizer"
+        d["normalizer"] = "whisper EnglishTextNormalizer (en) / katakana readings, OpenJTalk (ja) / BasicTextNormalizer"
         if "torch" in sys.modules:
             import torch
 

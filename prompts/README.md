@@ -18,6 +18,22 @@
 - The `sequence` scenario needs ≥ 10 `s` prompts (`configs/mvp.json`: 10 S prompts as 10 calls vs. the same text as one call).
 - Multilingual corpora (JA, ZH, PL from FLORES-200, CC-BY-SA) and XL texts come in phase 2.
 
+## v0-ja (`v0-ja.jsonl`, Japanese)
+
+Translation of v0, prompt by prompt: `ja-s-03` is `en-s-03` in Japanese. Same bucket counts, original wording, CC0-1.0 (`source: translation-of-v0`).
+
+| Bucket | n | chars |
+|--------|---|-------|
+| xs | 10 | 6–11 |
+| s | 12 | 25–44 |
+| m | 4 | 171–202 |
+| l | 3 | 781–876 |
+
+- **Less than half the characters of English** for the same content, so Japanese has its own size ranges (`BUCKET_CHARS_LANG` in `prompts.py`). `words` is 1 per text: there are no spaces.
+- **Numbers are written in kanji** (no digits, as in v0). Scoring compares readings, so Whisper writing "9時" for "九時" is not an error.
+- Mixed politeness on purpose: polite for announcements and assistant replies, plain for narrative and expository texts.
+- **Not yet checked by a fluent speaker.** Energy and speed hardly depend on that; treat CER as preliminary until someone has read the texts.
+
 ## holiday-v0 (`holiday-v0.jsonl`, English only, short)
 
 Christmas / New Year themed, short texts only. Same rules as v0 (original, CC0-1.0, no digits/abbreviations/symbols).

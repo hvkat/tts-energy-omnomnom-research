@@ -26,6 +26,9 @@ asr = ["transformers>=4.45", "torch>=2.6", "huggingface_hub", "numpy"]
 piper = ["piper-tts>=1.3", "huggingface_hub", "numpy"]
 # Qwen3-TTS: own venv recommended (qwen-tts pins transformers). PyTorch first.
 qwen3 = ["qwen-tts>=0.1.1", "torch>=2.6", "huggingface_hub", "numpy"]
+# Japanese text: Kokoro and Piper voices, and CER. Do not add misaki[ja]: it pulls in pyopenjtalk, which
+# has no Windows wheels and overwrites pyopenjtalk-plus (same module name).
+ja = ["pyopenjtalk-plus>=0.4", "fugashi>=1.3", "jaconv", "mojimoji", "unidic-lite"]
 # Figures for `omnomnom report` (tables and the Markdown report work without it).
 report = ["matplotlib>=3.7"]
 dev = ["pytest>=7"]

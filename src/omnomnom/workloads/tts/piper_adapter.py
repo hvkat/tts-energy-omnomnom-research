@@ -29,6 +29,8 @@ are not deterministic per se (VITS noise); the seed is set via numpy, which is
 what onnxruntime's random ops do *not* use, so expect small run-to-run variation
 in the audio, not in the cost.
 
+Japanese voices need the ``ja`` extra (``pip install -e ".[ja]"``) and piper-tts >= 1.7.
+
 Cache: like the other adapters, ``load`` only reads local files.
 """
 
@@ -39,6 +41,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ... import japanese
 from .base import Audio, NotCachedError, TTSAdapter
 
 VOICE_RE = re.compile(r"^(?P<lang>[a-z]{2,3})_(?P<region>[A-Za-z]+)-(?P<name>[^-]+)-(?P<quality>[^-]+)$")
@@ -143,15 +146,17 @@ class PiperAdapter(TTSAdapter):
                 ok, name = isinstance(path, str), f"{s['repo_id']}/{fname}"
             items.append({"name": name, "key": key, "file": fname, "cached": ok, "path": path if ok else None,
                           "size_mb": size if key == "model" else 0.01})
+        if s["language"] == "ja":
+            items.append(japanese.package_item(japanese.PIPER_MODULES))
         return items
 
     def prefetch(self, params: dict[str, Any], allow_download: bool = False) -> None:
         s = self._settings(params)
         items = self.cache_status(params)
         missing = [i for i in items if not i["cached"]]
-        if missing and not allow_download:
-            raise NotCachedError(missing)
-        files = {i["key"]: i["path"] for i in items if i["cached"]}
+        if missing and (not allow_download or any(i["key"] == "ja_packages" for i in missing)):
+            raise NotCachedError(missing)  # pip packages are never installed from here
+        files = {i["key"]: i["path"] for i in items if i["cached"] and i["path"]}
         if missing:
             from huggingface_hub import hf_hub_download
 

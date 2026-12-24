@@ -17,7 +17,10 @@ Params (all optional):
 Notes on what is measured: ``synthesize`` covers the whole user-visible cost,
 i.e. grapheme-to-phoneme conversion (misaki + spaCy, always on CPU) *and* the
 neural model (on ``device``). Kokoro chunks long text internally (about 510
-phonemes per chunk); the number of chunks is reported as ``n_chunks``.
+phonemes per chunk); the number of chunks is reported as ``n_chunks``. Exception:
+for Japanese it looks for ASCII sentence ends only and would silently cut long text
+off, so the adapter splits it first (sentences grouped up to 130 characters).
+Japanese also needs the ``ja`` extra: ``pip install -e ".[ja]"``.
 
 Cache: weights live in the Hugging Face cache (``~/.cache/huggingface``, or
 ``HF_HOME``), the G2P needs the spaCy package ``en_core_web_sm``. ``cache_status``
@@ -35,6 +38,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ... import japanese
 from .base import Audio, NotCachedError, TTSAdapter
 
 #: omnomnom language code -> Kokoro lang codes that speak it
@@ -42,6 +46,7 @@ LANG_TO_KOKORO = {"en": ("a", "b"), "es": ("e",), "fr": ("f",), "hi": ("h",), "i
                   "pt": ("p",), "ja": ("j",), "zh": ("z",)}
 MODEL_FILES = {"hexgrad/Kokoro-82M": "kokoro-v1_0.pth", "hexgrad/Kokoro-82M-v1.1-zh": "kokoro-v1_1-zh.pth"}
 SPACY_EN = "en_core_web_sm"
+MAX_PHONEMES = 510  # per chunk; for non-English text Kokoro cuts off the rest
 #: approximate download sizes, for the "about to download" message
 APPROX_MB = {"config": 0.01, "model": 327.0, "voice": 0.5, "spacy": 13.0}
 
@@ -120,14 +125,16 @@ class KokoroAdapter(TTSAdapter):
             items.append({"name": f"spaCy package {SPACY_EN}", "key": "spacy",
                           "cached": spacy_model_installed(), "path": None,
                           "size_mb": APPROX_MB["spacy"]})
+        if s["lang_code"] == "j":
+            items.append(japanese.package_item(japanese.KOKORO_MODULES))
         return items
 
     def prefetch(self, params: dict[str, Any], allow_download: bool = False) -> None:
         s = self._settings(params)
         items = self.cache_status(params)
         missing = [i for i in items if not i["cached"]]
-        if missing and not allow_download:
-            raise NotCachedError(missing)
+        if missing and (not allow_download or any(i["key"] == "ja_packages" for i in missing)):
+            raise NotCachedError(missing)  # pip packages are never installed from here
         files = {i["key"]: i["path"] for i in items if i["cached"] and i["path"]}
         if missing:
             from huggingface_hub import hf_hub_download
@@ -168,9 +175,15 @@ class KokoroAdapter(TTSAdapter):
         s = self._s
         self._check_language(s, language)
         parts, n_chunks, n_phonemes = [], 0, 0
+        pieces: str | list[str] = text
+        if s["lang_code"] == "j":
+            pieces = [p for seg in re.split(s["split_pattern"], text) for p in japanese.split_text(seg)]
         with torch.inference_mode():
-            for r in self.pipeline(text, voice=self._files["voice"], speed=s["speed"],
+            for r in self.pipeline(pieces, voice=self._files["voice"], speed=s["speed"],
                                    split_pattern=s["split_pattern"]):
+                if s["lang_code"] not in "ab" and len(r.phonemes or "") >= MAX_PHONEMES:
+                    raise ValueError(f"Kokoro cut a chunk at {MAX_PHONEMES} phonemes, part of the text would be "
+                                     f"missing: {r.graphemes[:40]!r}...")
                 if r.audio is None:
                     continue
                 parts.append(r.audio.detach().float().cpu())

@@ -312,7 +312,9 @@ def build_report(sessions: list[Session], *, title: str, figures: dict[str, Path
     if asr:
         L += ["### Intelligibility (WER / CER)", ""]
         L.append("Whisper transcribes each saved WAV; WER and CER are pooled over all single-call runs "
-                 "(sum of errors / sum of reference words or characters), after the same text normalization.")
+                 "(sum of errors / sum of reference words or characters), after the same text normalization. Languages without word spaces (Japanese) have "
+                 "no WER; Japanese CER compares readings (katakana), so it is not directly comparable with "
+                 "the CER of other languages.")
         L.append("")
         L.append(table(["setup", "runs evaluated", "WER", "CER"],
                        [[lab(d), f"{d['n_asr']}/{d['n']}", pct(d["wer"]), pct(d["cer"])] for d in asr]))
@@ -344,7 +346,7 @@ def build_report(sessions: list[Session], *, title: str, figures: dict[str, Path
                      c("t_audio_s"), c("t_gen_s"), c("rtf"), c("energy_net_j"), c("j_per_audio_s"),
                      num(d["j_per_char"]), num(d["p_avg_w"]), num(d["peak_vram_mb"], 0) if d["peak_vram_mb"] else "–",
                      num(d["gpu_temp_max_c"], 0) if d["gpu_temp_max_c"] else "–",
-                     pct(d["wer"]) if d["n_asr"] else "–"])
+                     "–" if not d["n_asr"] else pct(d["wer"]) if d["wer"] is not None else f"CER {pct(d['cer'])}"])
     L.append(table(["setup", "scenario", "bucket", "n", "audio s", "t_gen s", "RTF", "E_net J", "J/s_audio",
                     "J/char", "P W", "VRAM MB", "GPU °C", "WER"], rows, "lll" + "r" * 11))
     L.append("")

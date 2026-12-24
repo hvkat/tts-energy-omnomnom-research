@@ -117,3 +117,36 @@ def test_kokoro_model_dir_missing_file(adapter, tmp_path):
 
     with pytest.raises(NotCachedError, match="kokoro-v1_0.pth"):
         adapter.load("cpu", "fp32", {"model_dir": str(tmp_path)})
+
+
+def test_kokoro_japanese_is_split_and_truncation_is_an_error(adapter, monkeypatch, tmp_path):
+    from omnomnom.workloads.tts import NotCachedError, kokoro_adapter
+
+    for f in ("config.json", "kokoro-v1_0.pth", "voices/jf_alpha.pt"):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    params = {"voice": "jf_alpha", "model_dir": str(tmp_path)}
+    item = {"name": "Japanese text packages", "key": "ja_packages", "cached": False, "path": None, "size_mb": None}
+    monkeypatch.setattr(kokoro_adapter.japanese, "package_item", lambda mods: dict(item))
+    with pytest.raises(NotCachedError, match="Japanese text packages"):
+        adapter.prefetch(params, allow_download=True)  # pip packages are not installed for the user
+    monkeypatch.setattr(kokoro_adapter.japanese, "package_item", lambda mods: dict(item, cached=True))
+    adapter.load("cpu", "fp32", params)
+
+    seen, phonemes = [], 100
+
+    def pipeline(text, voice=None, speed=1, split_pattern=None):
+        seen.append(text)
+        for t in text:
+            r = _Result(t, 2400)
+            r.phonemes = "p" * phonemes
+            yield r
+
+    adapter.pipeline = pipeline
+    text = "これは長い文章です。" * 40
+    out = adapter.synthesize(text, "ja")
+    assert "".join(seen[0]) == text and max(map(len, seen[0])) <= 130
+    assert out.meta["n_chunks"] == len(seen[0]) > 1
+    phonemes = 510
+    with pytest.raises(ValueError, match="cut a chunk"):
+        adapter.synthesize(text, "ja")

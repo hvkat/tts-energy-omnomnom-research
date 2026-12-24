@@ -25,6 +25,7 @@ from typing import Any
 from .. import SCHEMA_VERSION
 from ..evaluators.asr import settings as asr_settings
 from ..evaluators.text import CER_LANGUAGES, error_rates
+from ..prompts import join_texts
 from ..results import append_jsonl, write_json
 from .client import WorkerClient, WorkerError, venv_python
 
@@ -67,13 +68,14 @@ def reference_for(row: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> str:
         texts = [by_id[i]["text"] for i in row["prompt_ids"]]
     except KeyError as e:
         raise ValueError(f"prompt {e} not in corpus") from None
+    joined = join_texts(texts, row.get("language"))
     if row["scenario"] == "concat":
-        expect = len(" ".join(texts))
+        expect = len(joined)
     else:
         expect = sum(len(t) for t in texts)
     if row.get("chars") is not None and row["chars"] != expect:
         raise ValueError(f"corpus text differs from the run ({expect} vs {row['chars']} chars): corpus edited?")
-    return " ".join(texts)
+    return joined
 
 
 def evaluate_session(session: str | Path, asr_cfg: dict[str, Any], corpus: list[dict[str, Any]], *,
@@ -157,7 +159,8 @@ def evaluate_session(session: str | Path, asr_cfg: dict[str, Any], corpus: list[
                 else:
                     row = _row(r, asr_model, status="ok", reference=it["reference"], hypothesis=x["hypothesis"],
                                ref_norm=x["ref_norm"], hyp_norm=x["hyp_norm"], asr_s=x["asr_s"],
-                               **error_rates(x["ref_norm"], x["hyp_norm"]))
+                               **error_rates(x["ref_norm"], x["hyp_norm"],
+                                             words=r.get("language") not in CER_LANGUAGES))
                 append_jsonl(session / "asr.jsonl", row)
                 print(_progress(row))
         print(f"  transcribed {len(items)} file(s) in {time.perf_counter() - t0:.0f} s")

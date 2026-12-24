@@ -19,7 +19,7 @@ import random
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from ..prompts import CorpusError, select
+from ..prompts import CorpusError, join_texts, select
 
 
 @dataclass
@@ -104,7 +104,7 @@ def expand(cfg: dict[str, Any], corpus: list[dict[str, Any]]) -> list[RunSpec]:
                     for scenario, bucket, ps in _units(cfg, corpus, lang):
                         ids = [p["id"] for p in ps]
                         if scenario == "concat":
-                            texts = [" ".join(p["text"] for p in ps)]
+                            texts = [join_texts([p["text"] for p in ps], lang)]
                         else:
                             texts = [p["text"] for p in ps]
                         unit = ids[0] if scenario == "single" else f"{bucket}x{len(ps)}"

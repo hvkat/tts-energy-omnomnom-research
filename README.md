@@ -167,7 +167,7 @@ With `"evaluation": {"asr": {"enabled": true, ...}}` (all configs), `omnomnom ru
 
 - Model `large-v3-turbo` → `openai/whisper-large-v3-turbo` (~1.6 GB), fp16 on CUDA, greedy decoding (deterministic). It is part of the cache preflight: `omnomnom cache` / `run` list it with the TTS models, nothing is downloaded mid-run.
 - Reference = the prompt text(s) the run spoke (`sequence`/`burst`: all prompts joined), rebuilt from the corpus and checked against the run's character count, so an edited corpus is detected instead of scored.
-- Both texts go through **Whisper's `EnglishTextNormalizer`** (`BasicTextNormalizer` for other languages), then WER = (S + D + I) / reference words, CER the same over characters. Raw transcripts are kept.
+- Both texts go through **Whisper's `EnglishTextNormalizer`** (Japanese: katakana readings; other languages: `BasicTextNormalizer`), then WER = (S + D + I) / reference words, CER the same over characters. Raw transcripts are kept.
 - `summary.json` WER/CER are **pooled** per group (sum of errors / sum of reference words), not means of per-run rates.
 
 ```bash
@@ -193,6 +193,26 @@ omnomnom run configs/piper-gpu-en.json                  # same on CUDA, own venv
 omnomnom cache configs/qwen3-tts-en.json --download    # ~2.5 GB + Whisper
 omnomnom run configs/qwen3-tts-en.json
 ```
+
+### Languages
+
+| Language | Prompts | Configs |
+|----------|---------|---------|
+| English | `prompts/v0.jsonl` | `mvp`, `piper-en`, `piper-gpu-en`, `qwen3-tts-en` |
+| Japanese | `prompts/v0-ja.jsonl` (parallel to v0) | `kokoro-ja`, `piper-ja`, `piper-gpu-ja`, `qwen3-tts-ja` |
+
+Compare languages by J per audio second, not per character. Why these languages: PLAN.md §7.1.
+
+**Japanese** needs extra packages in the main venv (Kokoro, Piper and the CER evaluation), and in `.venvs/piper-gpu` for Piper on GPU. The Qwen3 venv needs nothing.
+
+```bash
+pip install -c constraints/main.txt -e ".[ja]"                       # main venv
+<piper-gpu python> -m pip install -c constraints/piper-gpu.txt pyopenjtalk-plus   # only for piper-gpu-ja
+```
+
+- Do not install `misaki[ja]` or `pyopenjtalk`: they overwrite `pyopenjtalk-plus` (same module) and need a C++ compiler on Windows.
+- There is no WER, because Japanese has no spaces between words. CER compares *readings* in katakana, so "三つ" and "3つ" count as equal. It is not directly comparable with English CER.
+- Kokoro would silently cut off long Japanese text; the adapter splits it at sentence ends first (`n_chunks`), and any remaining cut is an error.
 
 **Adding a model:** write `src/omnomnom/workloads/tts/<name>.py` with a `TTSAdapter` subclass (`check`, `prefetch`, `load`, `synthesize` → `Audio`) and register it in `workloads/tts/__init__.py` (or use `"adapter": "package.module:Class"` in the config). Models with conflicting dependencies get their own `venv` in the config; install `omnomnom` there too (`pip install -e .`).
 
@@ -243,20 +263,21 @@ src/omnomnom/
   runner/cache.py  (pre-run check of local model files, download policy)
   runner/evaluate.py  (WER/CER of a session: omnomnom eval)
   reporting/   load.py aggregate.py (medians, IQR, views) plots.py markdown.py export.py  (omnomnom report)
+  japanese.py  (text splitting, readings for CER, package check)
   worker.py    (JSON-lines worker process: loads one adapter, measures each call)
   models_list.py   (omnomnom models: scan HF cache / folders)
   schemas/     config.schema.json
   config.py env.py results.py prompts.py audio.py synthetic.py cli.py _exe.py
-configs/mvp.json  configs/piper-en.json  configs/piper-gpu-en.json  configs/qwen3-tts-en.json  configs/holiday-*.json
+configs/mvp.json  configs/piper-en.json  configs/piper-gpu-en.json  configs/qwen3-tts-en.json  configs/holiday-*.json  configs/*-ja.json
 constraints/main.txt  constraints/qwen3.txt  constraints/piper-gpu.txt   (pinned package versions, pip install -c)
-prompts/v0.jsonl   (EN corpus, see prompts/README.md)
+prompts/v0.jsonl  prompts/v0-ja.jsonl   (EN and JA corpus, see prompts/README.md)
 reports/   (generated reports, figures, curated data; see reports/README.md)
 tests/
 ```
 
 ## License and citation
 
-Code: [MIT](LICENSE). Prompt corpus v0: CC0-1.0 (see `prompts/README.md`). Reports and data in `reports/`: CC-BY-4.0 (see `reports/README.md`). Model weights and voices keep their own licences (see PLAN.md §5.2).
+Code: [MIT](LICENSE). Prompt corpora: CC0-1.0 (see `prompts/README.md`). Reports and data in `reports/`: CC-BY-4.0 (see `reports/README.md`). Model weights and voices keep their own licences (see PLAN.md §5.2).
 
 Optional dependencies under other licences: `piper-tts` (Piper) and the espeak-ng phonemizer used by Kokoro's G2P (`phonemizer-fork`, `espeakng-loader`) are **GPL-3.0**. This repository does not include or distribute them, so its own code stays MIT; whoever *distributes* a bundle that contains them (an installer, a Docker image, a packaged app) must follow the GPL for that bundle. Qwen3-TTS (`qwen-tts`) and Kokoro (`kokoro`, `misaki`) are Apache-2.0.
 

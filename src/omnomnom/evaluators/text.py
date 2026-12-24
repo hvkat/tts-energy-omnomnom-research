@@ -2,7 +2,8 @@
 
 WER = (S + D + I) / N over words, CER the same over characters (spaces removed),
 computed on *normalized* text. Normalization itself (Whisper's
-``EnglishTextNormalizer`` for English, ``BasicTextNormalizer`` otherwise) runs in
+``EnglishTextNormalizer`` for English, katakana readings for Japanese,
+``BasicTextNormalizer`` otherwise) runs in
 the ASR worker, which has ``transformers``; ``simple_normalize`` here is only a
 fallback (and what the dummy ASR backend uses).
 
@@ -16,7 +17,7 @@ import re
 import unicodedata
 from typing import Any, Sequence
 
-#: languages written without spaces between words: report CER as the main metric
+#: languages written without spaces between words: CER is the metric, WER is not computed
 CER_LANGUAGES = {"ja", "zh", "th", "lo", "my", "km", "yue"}
 
 
@@ -52,9 +53,12 @@ def _rate(ops: dict[str, int]) -> float | None:
     return errors / ops["n_ref"]
 
 
-def error_rates(ref_norm: str, hyp_norm: str) -> dict[str, Any]:
-    """WER and CER of normalized strings, with the raw counts for pooling."""
-    w = edit_ops(ref_norm.split(), hyp_norm.split())
+def error_rates(ref_norm: str, hyp_norm: str, words: bool = True) -> dict[str, Any]:
+    """WER and CER of normalized strings, with the raw counts for pooling.
+
+    ``words=False`` (languages in CER_LANGUAGES): no WER; a whole text would count as one word.
+    """
+    w = edit_ops(ref_norm.split(), hyp_norm.split()) if words else edit_ops([], [])
     c = edit_ops(list(ref_norm.replace(" ", "")), list(hyp_norm.replace(" ", "")))
     return {
         "wer": _rate(w), "cer": _rate(c),

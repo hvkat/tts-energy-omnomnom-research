@@ -1,9 +1,9 @@
 # Pinned versions (tested together: Python 3.12, torch 2.14.1, full test suite passes).
 # Use as a constraints file, so pip installs exactly these versions:
-#   pip install -c constraints/main.txt -e ".[nvidia,dev,kokoro,asr,piper,report]"
+#   pip install -c constraints/main.txt -e ".[nvidia,dev,kokoro,asr,piper,ja,report]"
 # Regenerate (e.g. after a security fix upstream), then run pytest:
 #   echo torch==<version> > /tmp/torch-pin.txt
-#   uv pip compile pyproject.toml --universal --python-version 3.10 --extra nvidia --extra kokoro --extra asr --extra piper --extra report --extra dev -c /tmp/torch-pin.txt --no-header --no-annotate -o constraints/main.txt
+#   uv pip compile pyproject.toml --universal --python-version 3.10 --extra nvidia --extra kokoro --extra asr --extra piper --extra ja --extra report --extra dev -c /tmp/torch-pin.txt --no-header --no-annotate -o constraints/main.txt
 # torch is installed from the PyTorch CUDA index (e.g. 2.14.1+cu126): '+cu126' satisfies 'torch==2.14.1',
 # and the nvidia-* lines below only matter for torch from PyPI on Linux.
 addict==2.4.0
@@ -45,6 +45,7 @@ flatbuffers==26.12.11
 fonttools==4.65.0 ; python_full_version < '3.11'
 fonttools==4.69.1 ; python_full_version >= '3.11'
 fsspec==2026.9.0
+fugashi==1.5.2
 h11==0.16.0 ; sys_platform != 'emscripten'
 hf-xet==1.8.2 ; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
 httpcore2==2.14.0 ; python_full_version < '3.11' and sys_platform != 'emscripten'
@@ -56,6 +57,7 @@ huggingface-hub==2.7.0
 idna==3.22
 iniconfig==2.3.1
 isodate==0.7.2
+jaconv==0.5.0
 jinja2==3.1.6
 joblib==1.6.0
 jsonschema==4.26.0
@@ -71,6 +73,7 @@ matplotlib==3.10.9 ; python_full_version < '3.11'
 matplotlib==3.11.2 ; python_full_version >= '3.11'
 mdurl==0.1.2
 misaki==0.9.4
+mojimoji==0.0.13
 mpmath==1.3.0
 murmurhash==1.0.16
 networkx==3.4.2 ; python_full_version < '3.11'
@@ -111,6 +114,7 @@ psutil==7.2.2
 pydantic==2.14.4
 pydantic-core==2.50.5
 pygments==2.21.0
+pyopenjtalk-plus==0.4.1.post11
 pyparsing==3.3.3
 pytest==9.2.0
 python-dateutil==3.0.0 ; python_full_version < '3.11'
@@ -136,6 +140,8 @@ spacy-curated-transformers==0.3.1
 spacy-legacy==3.0.12
 spacy-loggers==1.0.5
 srsly==2.5.6
+sudachidict-core==20261015
+sudachipy==0.7.0
 sympy==1.14.0
 termcolor==3.3.0 ; python_full_version < '3.11'
 termcolor==3.4.0 ; python_full_version >= '3.11'
@@ -154,6 +160,7 @@ typer==0.29.3 ; python_full_version >= '3.11'
 typing-extensions==4.16.0
 typing-inspection==0.4.5
 tzdata==2026.6
+unidic-lite==1.0.8
 uritemplate==4.2.0
 urllib3==2.8.0
 wasabi==1.1.3

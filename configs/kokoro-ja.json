@@ -1,0 +1,33 @@
+{
+  "schema_version": "0.1",
+  "experiment": {
+    "name": "kokoro-ja",
+    "description": "Japanese counterpart of mvp.json: same protocol, parallel prompts (v0-ja.jsonl), Japanese voice.",
+    "output_dir": "results/kokoro-ja", "seed": 1234
+  },
+  "protocol": {
+    "repetitions": 5, "warmup_runs": 3, "idle_baseline_s": 60, "group_idle_s": 30,
+    "cooldown": { "mode": "time", "seconds": 3, "max_gpu_temp_c": null },
+    "randomize_order": true, "sampling_hz": 20,
+    "min_measured_s": 1.0, "save_traces": true, "save_audio": "all"
+  },
+  "meters": ["nvml", "rapl", "psutil"],
+  "models": [
+    {
+      "id": "kokoro-82m-jf_alpha",
+      "adapter": "kokoro",
+      "venv": null,
+      "params": { "voice": "jf_alpha", "speed": 1.0 },
+      "devices": ["cpu", "cuda"],
+      "precisions": ["fp32"],
+      "languages": ["ja"]
+    }
+  ],
+  "prompts": { "corpus": "prompts/v0-ja.jsonl", "languages": ["ja"], "buckets": ["xs", "s", "m", "l"], "per_bucket": 5 },
+  "scenarios": [
+    { "type": "single" },
+    { "type": "sequence", "bucket": "s", "n": 10 }
+  ],
+  "evaluation": { "asr": { "enabled": true, "model": "large-v3-turbo", "device": "cuda" } },
+  "derived": { "electricity_price_pln_per_kwh": null, "grid_kgco2e_per_kwh": null }
+}
